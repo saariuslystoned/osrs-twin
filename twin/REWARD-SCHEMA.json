@@ -40,6 +40,7 @@
         "movement-bench",
         "max-cape-sim",
         "travel-sim",
+        "account-mpc",
         "collision",
         "combat",
         "decoders",

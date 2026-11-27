@@ -82,6 +82,7 @@ VALID_DOMAINS = {
     "movement-bench",
     "max-cape-sim",
     "travel-sim",
+    "account-mpc",
     "collision",
     "combat",
     "decoders",
@@ -2638,6 +2639,47 @@ def run_travel_sim(
     return verdict
 
 
+def run_account_mpc_cmd(
+    *,
+    cash_gp: Optional[int] = None,
+    p2p_days_left: Optional[int] = None,
+    bond_gp: int = 14_500_000,
+    magic: Optional[int] = None,
+    prayer: Optional[int] = None,
+    attack: Optional[int] = None,
+    mining: Optional[int] = None,
+    quests_done: Optional[str] = None,
+    state_json: Optional[Path] = None,
+    goal: str = "quest_cape_bond_sustained",
+    runs: int = 200,
+    seed: int = 42,
+    mock: bool = True,
+) -> Dict[str, Any]:
+    """Run dynamic P2P Account MPC Optimizer (capital, Bond runway, 28-slot layouts)."""
+    from sim.account_mpc import run_account_mpc_verdict
+
+    verdict = run_account_mpc_verdict(
+        cash_gp=cash_gp,
+        p2p_days_left=p2p_days_left,
+        bond_gp=int(bond_gp),
+        magic=magic,
+        prayer=prayer,
+        attack=attack,
+        mining=mining,
+        quests_done=quests_done,
+        state_json=state_json,
+        goal=goal,
+        runs=max(1, int(runs)),
+        seed=int(seed),
+        mock=mock,
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
 # =============================================================================
 # Human Formatting & CLI Entrypoint
 # =============================================================================
@@ -2978,6 +3020,46 @@ def _print_travel_sim_human(verdict: Dict[str, Any]) -> None:
         print(f"  fault: {verdict['fault_reason']}")
 
 
+def _print_account_mpc_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict.get("metrics", {})
+    st = m.get("account_state", {})
+    br = m.get("bond_runway", {})
+    cp = m.get("capital_plan", {})
+    print(
+        f"freerunescape-twin account-mpc ({m.get('recommended_strategy')}): {status} "
+        f"(cash={st.get('cash_gp', 0):,} GP, p2p={st.get('p2p_days_left', 0)}d, "
+        f"bond={st.get('bond_gp', 0):,} GP, replan_ms={m.get('replan_ms', 0):.2f}ms)"
+    )
+    print("\n  [Capital Allocation & 13-Day Bond Sustainability (200 MC runs, post-2% GE tax)]")
+    print(
+        f"  {'strategy':24s} {'spend':>9s} {'flip_cap':>10s} {'daily_gp':>9s} "
+        f"{'dayN_mean':>10s} {'dayN_p10':>10s} {'surplus':>10s} {'bond%':>6s}"
+    )
+    for name, s in cp.get("strategies_comparison", {}).items():
+        print(
+            f"  {name:24s} {s['progression_spend_gp']:9,d} {s['working_flip_capital_gp']:10,d} "
+            f"{s['projected_daily_gp']['total_daily_gp']:9,d} {s['day_end_cash_gp_mean']:10,d} "
+            f"{s['day_end_cash_gp_p10']:10,d} {s['surplus_after_bond_gp_mean']:+10,d} "
+            f"{s['bond_coverage_prob_pct']:5.1f}%"
+        )
+    print("\n  [Next 5 Highest-ROI Actions]")
+    for a in m.get("next_5_actions", []):
+        print(
+            f"  #{a['priority']} {a['action']} | cost={a['gp_cost']:,d} GP ({a['setup_min']:.0f}m) | "
+            f"saves={a['hours_saved']:.1f}h ({a['hours_saved_per_m_gp']:.1f} h/M GP)"
+            + (f" | +{a['passive_gp_per_day_unlocked']:,d} GP/day" if a["passive_gp_per_day_unlocked"] else "")
+        )
+    print("\n  [Optimal 28-Slot Inventory Layouts by Phase]")
+    for pid, lay in m.get("inventory_layouts", {}).items():
+        print(
+            f"  {pid:20s}: k*={lay['optimal_fixed_utility_slots']} utility / "
+            f"{lay['optimal_free_payload_slots']} free (net {lay['net_min_saved_per_hr']:+.2f} min/hr)"
+        )
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="freerunescape-twin",
@@ -3150,6 +3232,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_ts.add_argument("--runs", type=int, default=100, help="Dijkstra latency benchmark scale (default: 100 -> 1000 queries)")
     p_ts.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
     p_ts.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_am = sub.add_parser(
+        "account-mpc",
+        help="Dynamic P2P Account MPC Optimizer (20M GP capital, 13-day Bond runway, 28-slot layouts)",
+    )
+    p_am.add_argument("--cash-gp", type=int, default=None, help="Current liquid GP (default: 20,000,000 or from --state-json)")
+    p_am.add_argument("--p2p-days", type=int, default=None, help="Remaining P2P membership days (default: 13)")
+    p_am.add_argument("--bond-gp", type=int, default=14_500_000, help="Target 14-day Bond price in GP (default: 14,500,000)")
+    p_am.add_argument("--magic", type=int, default=None, help="Current Magic level")
+    p_am.add_argument("--prayer", type=int, default=None, help="Current Prayer level")
+    p_am.add_argument("--attack", type=int, default=None, help="Current Attack level")
+    p_am.add_argument("--mining", type=int, default=None, help="Current Mining level")
+    p_am.add_argument("--quests-done", default="", help="Comma-separated completed quest names/IDs")
+    p_am.add_argument("--state-json", type=Path, default=None, help="Optional JSON file from `osrs-term status --json`")
+    p_am.add_argument("--goal", default="quest_cape_bond_sustained", help="Optimization goal (default: quest_cape_bond_sustained)")
+    p_am.add_argument("--runs", type=int, default=200, help="Monte Carlo runs per strategy (default: 200)")
+    p_am.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_am.add_argument("--mock", action="store_true", help="Run strictly offline with default/flag state")
+    p_am.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
@@ -3432,6 +3533,28 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(verdict, indent=2))
         else:
             _print_travel_sim_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "account-mpc":
+        verdict = run_account_mpc_cmd(
+            cash_gp=ns.cash_gp,
+            p2p_days_left=ns.p2p_days,
+            bond_gp=max(1, ns.bond_gp),
+            magic=ns.magic,
+            prayer=ns.prayer,
+            attack=ns.attack,
+            mining=ns.mining,
+            quests_done=ns.quests_done or None,
+            state_json=ns.state_json,
+            goal=ns.goal,
+            runs=max(1, ns.runs),
+            seed=ns.seed,
+            mock=bool(ns.mock or ns.state_json is None),
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_account_mpc_human(verdict)
         return 0 if verdict["pass"] else 1
 
     if ns.command == "validate-verdict":
