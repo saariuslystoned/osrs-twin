@@ -39,6 +39,7 @@
         "atlas",
         "movement-bench",
         "max-cape-sim",
+        "travel-sim",
         "collision",
         "combat",
         "decoders",

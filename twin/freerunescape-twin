@@ -81,6 +81,7 @@ VALID_DOMAINS = {
     "atlas",
     "movement-bench",
     "max-cape-sim",
+    "travel-sim",
     "collision",
     "combat",
     "decoders",
@@ -2614,6 +2615,29 @@ def run_max_cape_sim(
     return verdict
 
 
+def run_travel_sim(
+    *,
+    db_path: Optional[Path] = None,
+    mock: bool = False,
+    runs: int = 100,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Run multi-modal OSRS travel-graph & Magic/Quest/Loadout payback simulator."""
+    from sim.travel_sim import run_travel_sim_verdict
+
+    verdict = run_travel_sim_verdict(
+        db_path=db_path,
+        mock=mock,
+        runs=max(1, int(runs)),
+        seed=int(seed),
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
 # =============================================================================
 # Human Formatting & CLI Entrypoint
 # =============================================================================
@@ -2908,6 +2932,52 @@ def _print_max_cape_sim_human(verdict: Dict[str, Any]) -> None:
         print(f"  fault: {verdict['fault_reason']}")
 
 
+def _print_travel_sim_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict.get("metrics", {})
+    db = m.get("dijkstra_bench", {})
+    print(
+        f"freerunescape-twin travel-sim ({m.get('mode', 'mock')}, "
+        f"hubs={m.get('hubs_count', 0)}, edges={m.get('edges_count', 0)}): {status} "
+        f"(dijkstra p50={db.get('p50_ms', 0):.4f}ms, p95={db.get('p95_ms', 0):.4f}ms, eval_ms={verdict['eval_ms']})"
+    )
+    for title, key in (
+        ("Workload A — F2P Quest & Skilling (100 legs)", "workload_a_f2p_100_legs"),
+        ("Workload B — P2P Quest Cape & Early Maxing (400 legs)", "workload_b_p2p_400_legs"),
+    ):
+        print(f"\n  [{title}]")
+        print(
+            f"  {'profile':24s} {'F2P':3s} {'slots':>5s} {'tot_m':>6s} {'avg_s':>6s} "
+            f"{'save_m':>6s} {'gp':>8s} {'gp/m':>6s} {'setup':>6s} {'net_m':>7s} {'BE_tr':>5s}"
+        )
+        for r in m.get(key, []):
+            be = "-" if r["breakeven_trips"] is None else str(r["breakeven_trips"])
+            print(
+                f"  {r['profile_id']:24s} {'Y' if r['f2p_eligible'] else 'N':>3s} "
+                f"{r['inv_slots_used']:5d} {r['total_travel_min']:6.1f} {r['avg_leg_s']:6.1f} "
+                f"{r['time_saved_min']:6.1f} {r['gp_spent']:8,d} {r['gp_per_min_saved']:6.0f} "
+                f"{r['setup_train_min']:6.1f} {r['net_time_saved_min']:+7.1f} {be:>5s}"
+            )
+    pb = m.get("payback", {})
+    print("\n  [Magic Power-Train Payback]")
+    print(f"  {'lvl':>3s} {'unlock':32s} {'xp':>8s} {'min(Q)':>6s} {'min(noQ)':>8s} {'gp(Q)':>8s} {'s/tr':>5s} {'BE(Q)':>5s}")
+    for r in pb.get("magic_power_train", []):
+        print(
+            f"  {r['target_magic_lvl']:3d} {r['unlock']:32s} {r['xp_required']:8,d} "
+            f"{r['train_min_with_quests']:6.1f} {r['train_min_without_quests']:8.1f} "
+            f"{r['gp_cost_with_quests']:8,d} {r['avg_saved_per_trip_s']:5.1f} {r['breakeven_trips_with_quests']:5d}"
+        )
+    print("\n  [Quest & PoH Unlock Payback]")
+    for r in pb.get("quest_and_poh_unlocks", []):
+        be = "-" if r["breakeven_trips"] is None else str(r["breakeven_trips"])
+        s_tr = "-" if r["avg_saved_per_trip_s"] is None else f"{r['avg_saved_per_trip_s']:.1f}s"
+        print(
+            f"  {r['name']:56s} setup={r['setup_min']:4.1f}m | save/tr={s_tr:>6s} | BE={be:>4s} trips"
+        )
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="freerunescape-twin",
@@ -3070,6 +3140,16 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_mc.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
     p_mc.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_ts = sub.add_parser(
+        "travel-sim",
+        help="Sub-millisecond multi-modal OSRS travel-graph & Magic/Quest/Loadout payback simulator",
+    )
+    p_ts.add_argument("--db", type=Path, default=None, help="Optional read-only OpenRS2 Atlas SQLite path")
+    p_ts.add_argument("--mock", action="store_true", help="Use built-in offline road distances (default when --db omitted)")
+    p_ts.add_argument("--runs", type=int, default=100, help="Dijkstra latency benchmark scale (default: 100 -> 1000 queries)")
+    p_ts.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_ts.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
@@ -3339,6 +3419,19 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(verdict, indent=2))
         else:
             _print_max_cape_sim_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "travel-sim":
+        verdict = run_travel_sim(
+            db_path=ns.db,
+            mock=bool(ns.mock or ns.db is None),
+            runs=max(1, ns.runs),
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_travel_sim_human(verdict)
         return 0 if verdict["pass"] else 1
 
     if ns.command == "validate-verdict":
