@@ -85,6 +85,7 @@ VALID_DOMAINS = {
     "account-mpc",
     "ui-lag-sim",
     "combat-order-sim",
+    "gear-prog-sim",
     "collision",
     "combat",
     "decoders",
@@ -2734,6 +2735,35 @@ def run_combat_order_sim(
     return verdict
 
 
+def run_gear_prog_sim(
+    *,
+    atk: int = 5,
+    str_lvl: int = 5,
+    def_lvl: int = 3,
+    pray: int = 9,
+    cash_gp: int = 20_000_000,
+    working_capital_floor_gp: int = 12_000_000,
+    mock: bool = True,
+) -> Dict[str, Any]:
+    """Run 11-slot gear progression & stage-stop ROI simulator."""
+    from sim.gear_prog_sim import run_gear_prog_sim_verdict
+
+    verdict = run_gear_prog_sim_verdict(
+        atk=atk,
+        str_lvl=str_lvl,
+        def_lvl=def_lvl,
+        pray=pray,
+        cash_gp=cash_gp,
+        working_capital_floor_gp=working_capital_floor_gp,
+        mock=bool(mock),
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
 # =============================================================================
 # Human Formatting & CLI Entrypoint
 # =============================================================================
@@ -3245,6 +3275,76 @@ def _print_combat_order_sim_human(verdict: Dict[str, Any]) -> None:
         print(f"  fault: {verdict['fault_reason']}")
 
 
+def _print_gear_prog_sim_human(verdict: Dict[str, Any]) -> None:
+    m = verdict["metrics"]
+    s0 = m["stage0_live_diff"]
+    sc = m["strategy_comparison"]
+    st = s0["start_stats"]
+    status = "PASS" if verdict["pass"] else "FAIL"
+    print(
+        f"freerunescape-twin gear-prog-sim: {status} "
+        f"(stats={st['atk']}/{st['str']}/{st['def']}/P{st['pray']}, "
+        f"cash={s0['cash_gp']:,} GP, eval_ms={verdict['eval_ms']})"
+    )
+
+    cur = s0["current_worn"]
+    rec = s0["recommended_stage0_melee"]
+    qt = s0["recommended_stage0_quest_travel"]
+    print("\n  [Stage 0 Live Diff — Right Now]")
+    print(
+        f"  Current Worn ({cur['filled_slots']}/11): Steel longsword (5t) | "
+        f"max={cur['max_hit']}, dps={cur['dps']:.3f} ({cur['xp_per_hr']:,.0f} XP/h) | "
+        f"weight={cur['raw_weight_kg']}kg (+{cur['run_drain_penalty_vs_0kg_pct']}% drain)"
+    )
+    for c in s0["melee_candidates"]:
+        mark = " <-- REC" if c["config_id"] == rec["config_id"] else ""
+        print(
+            f"  {c['config_id']:28s}: {c['attack_speed_ticks']}t max={c['max_hit']:2d} ({c['max_hit_delta']:+d}) "
+            f"| dps={c['dps']:.3f} ({c['dps_gain_pct']:+5.1f}%) | {c['xp_per_hr']:6,.0f} XP/h "
+            f"| spend={c['net_gp_spend']:9,d} GP | pray=+{c['prayer_bonus']:2d} ({c['prayer_duration_mult']}x){mark}"
+        )
+    print(
+        f"  Quest Travel Kit            : weight={qt['raw_weight_kg']}kg (eff {qt['effective_weight_kg']}kg, "
+        f"{qt['run_drain_penalty_vs_0kg_pct']}% drain penalty, {qt['run_duration_sec_agil1']}s run) "
+        f"| pray=+{qt['prayer_bonus']} ({qt['prayer_duration_mult']}x) | spend={qt['net_gp_spend']:,} GP"
+    )
+    print(
+        f"  Bundle Spend                : Full={s0['total_stage0_bundle_gp']:,} GP "
+        f"(Lean w/o B-ring/Obby cape={s0['lean_stage0_bundle_gp']:,} GP) "
+        f"| Remaining Liquid={s0['remaining_liquid_after_full_stage0_gp']:,} GP "
+        f"(>=12M floor: {s0['preserves_12m_working_capital']})"
+    )
+
+    print("\n  [Stage 0 -> Stage 8 Progression Triggers]")
+    for sg in m["gear_stages"]:
+        print(
+            f"  S{sg['stage']} {sg['combat_style']:6s} | {sg['name']}\n"
+            f"     trigger: {sg['stop_trigger']} | max={sg['max_hit']} | {sg['xp_per_hr']:,.0f} XP/h | {sg['gp_total']:,} GP"
+        )
+
+    print("\n  [Unlock-Time & GP Payback Proof (Ranked by Net Hours Saved to Max Cape)]")
+    print(
+        f"  {'Upgrade':46s} {'Unlk':>5s} {'Gain':>6s} {'Gross':>6s} {'Net':>7s} {'GP Cost':>11s} {'Verdict'}"
+    )
+    for r in m["upgrade_roi_table"]:
+        print(
+            f"  {r['name'][:46]:46s} {r['unlock_hours']:4.2f}h {r['dps_or_speed_gain_pct']:5.1f}% "
+            f"{r['gross_hours_saved_max_cape']:5.2f}h {r['net_hours_saved_max_cape']:+6.2f}h "
+            f"{r['gp_cost']:11,d} {r['verdict']}"
+        )
+
+    print("\n  [Strategy Comparison (Combat + Travel + Skilling)]")
+    print(
+        f"  Budget Starter Gear: {sc['budget_starter_gear_hours']:.2f}h "
+        f"| Optimal Stage Stops: {sc['optimal_stage_stops_hours']:.2f}h "
+        f"(saves +{sc['net_hours_saved_vs_budget_gear']:.2f}h net!) "
+        f"| Blind Early Low-ROI Grinds: {sc['blind_early_low_roi_grinds_hours']:.2f}h "
+        f"(wastes {sc['hours_avoided_by_skipping_negative_roi_grinds']:.2f}h)"
+    )
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="freerunescape-twin",
@@ -3464,6 +3564,24 @@ def build_parser() -> argparse.ArgumentParser:
     )
     p_co.add_argument("--mock", action="store_true", help="Run strictly offline (default)")
     p_co.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_gp = sub.add_parser(
+        "gear-prog-sim",
+        help="Granular 11-slot gear progression, Stage 0 live diff & untradeable ROI simulator",
+    )
+    p_gp.add_argument("--atk", type=int, default=5, help="Current Attack level (default: 5)")
+    p_gp.add_argument("--str", dest="str_lvl", type=int, default=5, help="Current Strength level (default: 5)")
+    p_gp.add_argument("--def", dest="def_lvl", type=int, default=3, help="Current Defence level (default: 3)")
+    p_gp.add_argument("--pray", type=int, default=9, help="Current Prayer level (default: 9)")
+    p_gp.add_argument("--cash-gp", type=int, default=20_000_000, help="Liquid cash in GP (default: 20,000,000)")
+    p_gp.add_argument(
+        "--working-capital-floor",
+        type=int,
+        default=12_000_000,
+        help="Minimum GE flip working capital to preserve (default: 12,000,000)",
+    )
+    p_gp.add_argument("--mock", action="store_true", help="Run strictly offline (default)")
+    p_gp.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
@@ -3797,6 +3915,22 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(verdict, indent=2))
         else:
             _print_combat_order_sim_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "gear-prog-sim":
+        verdict = run_gear_prog_sim(
+            atk=ns.atk,
+            str_lvl=ns.str_lvl,
+            def_lvl=ns.def_lvl,
+            pray=ns.pray,
+            cash_gp=max(0, ns.cash_gp),
+            working_capital_floor_gp=max(0, ns.working_capital_floor),
+            mock=True,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_gear_prog_sim_human(verdict)
         return 0 if verdict["pass"] else 1
 
     if ns.command == "validate-verdict":
