@@ -78,6 +78,7 @@ VALID_DOMAINS = {
     "sweep",
     "train-rl",
     "replay-policy",
+    "atlas",
     "collision",
     "combat",
     "decoders",
@@ -93,6 +94,7 @@ VALID_TARGETS = {
     "osrs-twin-v02",
     "osrs-twin-v03",
     "osrs-twin-v04",
+    "osrs-twin-v05",
 }
 
 DINK_EVENT_TYPES = {
@@ -2886,6 +2888,15 @@ def build_parser() -> argparse.ArgumentParser:
     p_rp.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
     p_rp.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
+    p_at = sub.add_parser("atlas", help="Build or verify the v0.5 Complete World & Cache Atlas")
+    p_at.add_argument("--disk-dir", type=Path, default=None, help="Optional OpenRS2 disk store directory")
+    p_at.add_argument("--cs2-index", type=Path, default=None, help="Optional cs2_index.sqlite path")
+    p_at.add_argument("--db", type=Path, default=None, help="Output Atlas SQLite path (temp file when omitted in --mock)")
+    p_at.add_argument("--planes", default="0,1,2,3", help="Comma-separated planes to index (default: 0,1,2,3)")
+    p_at.add_argument("--max-regions", type=int, default=None, help="Optional cap on Archive 5 regions decoded")
+    p_at.add_argument("--mock", action="store_true", help="Run deterministic offline mock Atlas build & verification")
+    p_at.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
 
@@ -3058,6 +3069,74 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             _print_replay_policy_human(verdict)
         return 0 if verdict["pass"] else 1
+
+    if ns.command == "atlas":
+        t0 = time.perf_counter()
+        from atlas.builder import build_atlas_from_disk_store, build_mock_atlas
+        from atlas.query import AtlasDB
+
+        use_mock = bool(ns.mock or ns.disk_dir is None)
+        tmp_dir_obj = None
+        if ns.db is None:
+            tmp_dir_obj = tempfile.TemporaryDirectory()
+            db_path = Path(tmp_dir_obj.name) / "atlas_verdict.sqlite"
+        else:
+            db_path = ns.db
+
+        try:
+            if use_mock:
+                summary = build_mock_atlas(db_path)
+            else:
+                planes = [int(p.strip()) for p in str(ns.planes).split(",") if p.strip()]
+                summary = build_atlas_from_disk_store(
+                    ns.disk_dir,
+                    db_path,
+                    planes=planes,
+                    max_regions=ns.max_regions,
+                    cs2_index_path=ns.cs2_index,
+                    verbose=False,
+                )
+            adb = AtlasDB(db_path)
+            stats = adb.get_stats()
+            hits = adb.search("Abyssal" if use_mock else "Lumbridge", limit=5)
+            near = adb.nearest_pois(3222, 3218, plane=0, category="bank", limit=3)
+            rt = adb.route("lumbridge_castle", "varrock_square", magic_lvl=25)
+            checks = {
+                "build_zero_archive2_errors": summary.get("archive2_errors", 1) == 0,
+                "regions_decoded_positive": summary.get("regions_decoded", 0) >= 1,
+                "fts_search_nonempty": len(hits) >= 1,
+                "nearest_bank_found": len(near) >= 1,
+                "world_route_found": bool(rt.get("found")),
+            }
+            all_ok = all(checks.values())
+            verdict = {
+                "schema_version": SCHEMA_VERSION,
+                "domain": "atlas",
+                "target": "osrs-twin-v05",
+                "workload": "mock-atlas-v05" if use_mock else "openrs2-disk-atlas-v05",
+                "mock_mode": use_mock,
+                "pass": all_ok,
+                "reward": 1.0 if all_ok else -0.5,
+                "fault_reason": None if all_ok else "ATLAS_CHECK_FAILED",
+                "eval_ms": round((time.perf_counter() - t0) * 1000.0, 3),
+                "checks": checks,
+                "metrics": {
+                    "regions_decoded": summary.get("regions_decoded", 0),
+                    "region_planes_stored": summary.get("region_planes_stored", 0),
+                    "items": summary.get("items", 0),
+                    "npcs": summary.get("npcs", 0),
+                    "locs": summary.get("locs", 0),
+                    "quests": summary.get("quests", 0),
+                    "world_pois_stored": summary.get("world_pois_stored", 0),
+                    "c11_safespot_kernel": summary.get("c11_safespot_kernel", False),
+                    "db_size_bytes": stats.get("db_size_bytes", 0),
+                },
+            }
+            print(json.dumps(verdict, indent=2))
+            return 0 if all_ok else 1
+        finally:
+            if tmp_dir_obj is not None:
+                tmp_dir_obj.cleanup()
 
     if ns.command == "validate-verdict":
         src = (sys.stdin.read() if ns.source == "-" else Path(ns.source).read_text(encoding="utf-8")).strip()

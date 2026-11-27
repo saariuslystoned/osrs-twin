@@ -19,9 +19,9 @@
  * Compile-Time ABI _Static_assert Checks
  * ========================================================================= */
 
-/* Compile-time API version check (v0.4) */
+/* Compile-time API version check (v0.5) */
 _Static_assert(FRS_API_VERSION_MAJOR == 0u, "FRS_API_VERSION_MAJOR must be 0");
-_Static_assert(FRS_API_VERSION_MINOR == 4u, "FRS_API_VERSION_MINOR must be 4");
+_Static_assert(FRS_API_VERSION_MINOR == 5u, "FRS_API_VERSION_MINOR must be 5");
 
 #if defined(__LP64__) || defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__)
 _Static_assert(sizeof(frs_rt7_functor_t) == 0xC0u, "frs_rt7_functor_t size must be 0xC0 (192 B)");
@@ -874,6 +874,54 @@ static void test_vec_env_v04_batch_rl(void) {
   frs_vec_env_destroy(v4);
 }
 
+static void test_v05_atlas_safespots_and_components(void) {
+  frs_collision_map_t* m = frs_colmap_create(16u, 16u);
+  CHECK(m != NULL, "safespot map create");
+
+  /* Divide map vertically at x=7..8 with a low shoot-over fence (blocks walk, NOT projectiles) */
+  for (int32_t y = 0; y < 16; ++y) {
+    CHECK(frs_colmap_add_cardinal_wall(m, 7, y, 'E', 0) == FRS_OK, "add low fence wall");
+  }
+
+  uint8_t masks[16 * 16];
+  uint32_t c1 = 0u, c2 = 0u;
+  CHECK(frs_colmap_compute_safespots(NULL, 7, masks, &c1, &c2) == FRS_ERR_INVALID_ARG,
+        "safespots NULL map rejected");
+  CHECK(frs_colmap_compute_safespots(m, 7, NULL, &c1, &c2) == FRS_ERR_INVALID_ARG,
+        "safespots NULL mask rejected");
+  CHECK(frs_colmap_compute_safespots(m, 7, masks, &c1, &c2) == FRS_OK,
+        "safespots compute OK");
+  CHECK(c1 > 0u && c2 > 0u, "low fence produces both 1x1 and 2x2 safespots");
+  CHECK((masks[7 * 16 + 8] & FRS_SAFESPOT_1X1) != 0u, "tile (7,8) is 1x1 fence safespot");
+  CHECK((masks[7 * 16 + 8] & FRS_SAFESPOT_BARRIER) != 0u, "tile (7,8) flagged as barrier safespot");
+
+  /* Walkable components: fence divides 16x16 into exactly 2 connected regions */
+  int32_t comps[16 * 16];
+  uint32_t n_comps = 0u;
+  CHECK(frs_colmap_walkable_components(m, comps, &n_comps) == FRS_OK, "walkable_components OK");
+  CHECK(n_comps == 2u, "vertical fence splits map into 2 walkable components");
+  CHECK(comps[0 * 16 + 0] != comps[15 * 16 + 15], "west and east halves have distinct component IDs");
+
+  /* Solid projectile-blocking full wall divides map with ZERO safespots across it */
+  frs_colmap_clear(m);
+  for (int32_t y = 0; y < 16; ++y) {
+    CHECK(frs_colmap_add_cardinal_wall(m, 7, y, 'E', 1) == FRS_OK, "add tall solid wall");
+  }
+  CHECK(frs_colmap_compute_safespots(m, 7, masks, &c1, &c2) == FRS_OK, "solid wall safespots OK");
+  CHECK(c1 == 0u && c2 == 0u, "solid wall spanning full height produces 0 safespots");
+
+  /* Single 1x1 solid pillar in open arena creates 2x2 corner-trap safespots (e.g. Hill Giant) */
+  frs_colmap_clear(m);
+  frs_colmap_set_solid_object(m, 8, 8, 1);
+  CHECK(frs_colmap_compute_safespots(m, 7, masks, &c1, &c2) == FRS_OK, "pillar corner-trap OK");
+  CHECK(c2 > 0u, "single pillar in open room enables 2x2 corner-trap safespots");
+  CHECK(frs_colmap_walkable_components(m, comps, &n_comps) == FRS_OK, "pillar walkable_components OK");
+  CHECK(n_comps == 1u, "open room with 1 pillar has 1 walkable component");
+  CHECK(comps[8 * 16 + 8] == -1, "solid pillar tile has component ID -1");
+
+  frs_colmap_destroy(m);
+}
+
 int main(void) {
   test_defaults_and_hashes();
   test_ge_tax();
@@ -884,6 +932,7 @@ int main(void) {
   test_pvm_combat_triangle();
   test_world_graph_router();
   test_vec_env_v04_batch_rl();
+  test_v05_atlas_safespots_and_components();
   printf("[PASS] test_c11_abi: %d runtime checks + all compile-time _Static_asserts verified\n",
          g_checks_run);
   return 0;

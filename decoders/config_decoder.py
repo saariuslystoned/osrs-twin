@@ -88,10 +88,10 @@ class Archive2Subtype:
 # (OSRS build 243), covering the classic 21+ active client config sub-types
 # plus server-stripped stub groups and newer build-243 DB / worldentity groups.
 ARCHIVE_2_SUBTYPES: Dict[int, Archive2Subtype] = {
-    1: Archive2Subtype(1, "underlay", "Floor underlay RGB color definitions", False, True),
+    1: Archive2Subtype(1, "underlay", "Floor underlay RGB color definitions", True, True),
     2: Archive2Subtype(2, "server_stub_2", "Server-only stripped config group 2 (hunt/legacy)", False, False),
     3: Archive2Subtype(3, "identkit", "Player appearance identity kits (hair/body parts)", False, True),
-    4: Archive2Subtype(4, "overlay", "Floor overlay texture and color definitions", False, True),
+    4: Archive2Subtype(4, "overlay", "Floor overlay texture and color definitions", True, True),
     5: Archive2Subtype(5, "inventory", "Inventory container capacity definitions", False, True),
     6: Archive2Subtype(6, "loc", "World locations, scenery, walls, doors, and gates", True, True),
     7: Archive2Subtype(7, "server_stub_7", "Server-only stripped config group 7", False, False),
@@ -119,7 +119,7 @@ ARCHIVE_2_SUBTYPES: Dict[int, Archive2Subtype] = {
     32: Archive2Subtype(32, "hitsplat", "Combat hitsplat visual definitions", False, True),
     33: Archive2Subtype(33, "healthbar", "Entity health bar sprite and width definitions", False, True),
     34: Archive2Subtype(34, "struct", "Structured opcode-249 key-value parameter records", True, True),
-    35: Archive2Subtype(35, "area", "World map element / area icon and label configs", False, True),
+    35: Archive2Subtype(35, "area", "World map element / area icon and label configs", True, True),
     37: Archive2Subtype(37, "server_stub_37", "Server-only stripped config group 37", False, False),
     38: Archive2Subtype(38, "dbrow", "Typed database rows (includes Quests in table 0)", True, True),
     39: Archive2Subtype(39, "dbtable", "Typed database table column schemas and defaults", True, True),
@@ -2026,10 +2026,241 @@ def extract_quest_config(
 
 
 # ---------------------------------------------------------------------------
+# 10. Floor Underlays (Group 1), Overlays (Group 4), and World Areas (Group 35)
+# ---------------------------------------------------------------------------
+
+
+@dataclasses.dataclass
+class UnderlayConfig:
+    """Floor underlay 24-bit RGB definition (Archive 2 Group 1)."""
+
+    underlay_id: int
+    rgb: int = 0
+
+    @property
+    def rgb_hex(self) -> str:
+        return f"#{self.rgb & 0xFFFFFF:06x}"
+
+
+def decode_underlay(underlay_id: int, data: bytes) -> UnderlayConfig:
+    cfg = UnderlayConfig(underlay_id=underlay_id)
+    r = ByteReader(data)
+    while r.remaining > 0:
+        op = r.read_u8()
+        if op == 0:
+            break
+        if op == 1:
+            cfg.rgb = r.read_u24()
+        else:
+            raise ConfigFormatError(f"Unknown Underlay opcode {op} in id={underlay_id}")
+    if r.remaining != 0:
+        raise ConfigFormatError(f"Trailing {r.remaining} bytes in Underlay id={underlay_id}")
+    return cfg
+
+
+def encode_underlay(cfg: UnderlayConfig) -> bytes:
+    w = _ByteWriter()
+    if cfg.rgb != 0:
+        w.write_u8(1)
+        w.write_u24(cfg.rgb)
+    w.write_u8(0)
+    return w.to_bytes()
+
+
+@dataclasses.dataclass
+class OverlayConfig:
+    """Floor overlay RGB/texture definition (Archive 2 Group 4)."""
+
+    overlay_id: int
+    rgb: int = 0
+    texture_id: int = -1
+    hide_underlay: bool = True
+    secondary_rgb: int = -1
+
+    @property
+    def effective_rgb(self) -> int:
+        if self.secondary_rgb >= 0:
+            return self.secondary_rgb
+        return self.rgb
+
+    @property
+    def rgb_hex(self) -> str:
+        return f"#{self.effective_rgb & 0xFFFFFF:06x}"
+
+
+def decode_overlay(overlay_id: int, data: bytes) -> OverlayConfig:
+    cfg = OverlayConfig(overlay_id=overlay_id)
+    r = ByteReader(data)
+    while r.remaining > 0:
+        op = r.read_u8()
+        if op == 0:
+            break
+        if op == 1:
+            cfg.rgb = r.read_u24()
+        elif op == 2:
+            cfg.texture_id = r.read_u8()
+        elif op == 5:
+            cfg.hide_underlay = False
+        elif op == 7:
+            cfg.secondary_rgb = r.read_u24()
+        else:
+            raise ConfigFormatError(f"Unknown Overlay opcode {op} in id={overlay_id}")
+    if r.remaining != 0:
+        raise ConfigFormatError(f"Trailing {r.remaining} bytes in Overlay id={overlay_id}")
+    return cfg
+
+
+def encode_overlay(cfg: OverlayConfig) -> bytes:
+    w = _ByteWriter()
+    if cfg.rgb != 0:
+        w.write_u8(1)
+        w.write_u24(cfg.rgb)
+    if cfg.texture_id >= 0:
+        w.write_u8(2)
+        w.write_u8(cfg.texture_id)
+    if not cfg.hide_underlay:
+        w.write_u8(5)
+    if cfg.secondary_rgb >= 0:
+        w.write_u8(7)
+        w.write_u24(cfg.secondary_rgb)
+    w.write_u8(0)
+    return w.to_bytes()
+
+
+@dataclasses.dataclass
+class AreaConfig:
+    """World map element / area label & icon definition (Archive 2 Group 35)."""
+
+    area_id: int
+    sprite_id: int = -1
+    sprite_id_2: int = -1
+    name: str = ""
+    text_color: int = 0xFFFFFF
+    text_color_alt: int = -1
+    text_size: int = 0
+    flags: int = 0
+    field_8: int = 0
+    actions: List[Optional[str]] = dataclasses.field(default_factory=lambda: [None] * 5)
+    target_verb: str = ""
+    category: int = -1
+
+    @property
+    def clean_name(self) -> str:
+        return self.name.replace("<br>", " ").strip()
+
+    @property
+    def color_hex(self) -> str:
+        return f"#{self.text_color & 0xFFFFFF:06x}"
+
+
+def decode_area(area_id: int, data: bytes) -> AreaConfig:
+    cfg = AreaConfig(area_id=area_id)
+    r = ByteReader(data)
+    while r.remaining > 0:
+        op = r.read_u8()
+        if op == 0:
+            break
+        if op == 1:
+            cfg.sprite_id = r.read_big_smart_or_null()
+        elif op == 2:
+            cfg.sprite_id_2 = r.read_big_smart_or_null()
+        elif op == 3:
+            cfg.name = r.read_string()
+        elif op == 4:
+            cfg.text_color = r.read_u24()
+        elif op == 5:
+            cfg.text_color_alt = r.read_u24()
+        elif op == 6:
+            cfg.text_size = r.read_u8()
+        elif op == 7:
+            cfg.flags = r.read_u8()
+        elif op == 8:
+            cfg.field_8 = r.read_u8()
+        elif 10 <= op <= 14:
+            cfg.actions[op - 10] = r.read_string()
+        elif op == 15:
+            n = r.read_u8()
+            for _ in range(n * 2):
+                r.read_s16()
+            r.read_s32()
+            c2 = r.read_u8()
+            for _ in range(c2):
+                r.read_s32()
+            for _ in range(n):
+                r.read_s8()
+        elif op == 17:
+            cfg.target_verb = r.read_string()
+        elif op == 18:
+            r.read_big_smart_or_null()
+        elif op == 19:
+            cfg.category = r.read_u16()
+        elif op in (21, 22):
+            r.read_s32()
+        elif op == 23:
+            r.read_u8()
+            r.read_u8()
+            r.read_u8()
+        elif op == 24:
+            r.read_s16()
+            r.read_s16()
+        elif op == 25:
+            r.read_big_smart_or_null()
+        elif op in (28, 29, 30):
+            r.read_u8()
+        else:
+            raise ConfigFormatError(f"Unknown Area opcode {op} in id={area_id}")
+    if r.remaining != 0:
+        raise ConfigFormatError(f"Trailing {r.remaining} bytes in Area id={area_id}")
+    return cfg
+
+
+def encode_area(cfg: AreaConfig) -> bytes:
+    w = _ByteWriter()
+    if cfg.sprite_id != -1:
+        w.write_u8(1)
+        w.write_big_smart_or_null(cfg.sprite_id)
+    if cfg.sprite_id_2 != -1:
+        w.write_u8(2)
+        w.write_big_smart_or_null(cfg.sprite_id_2)
+    if cfg.name:
+        w.write_u8(3)
+        w.write_string(cfg.name)
+    if cfg.text_color != 0xFFFFFF:
+        w.write_u8(4)
+        w.write_u24(cfg.text_color)
+    if cfg.text_color_alt != -1:
+        w.write_u8(5)
+        w.write_u24(cfg.text_color_alt)
+    if cfg.text_size != 0:
+        w.write_u8(6)
+        w.write_u8(cfg.text_size)
+    if cfg.flags != 0:
+        w.write_u8(7)
+        w.write_u8(cfg.flags)
+    if cfg.field_8 != 0:
+        w.write_u8(8)
+        w.write_u8(cfg.field_8)
+    for idx, act in enumerate(cfg.actions):
+        if act is not None:
+            w.write_u8(10 + idx)
+            w.write_string(act)
+    if cfg.target_verb:
+        w.write_u8(17)
+        w.write_string(cfg.target_verb)
+    if cfg.category != -1:
+        w.write_u8(19)
+        w.write_u16(cfg.category)
+    w.write_u8(0)
+    return w.to_bytes()
+
+
+# ---------------------------------------------------------------------------
 # Generic Group Dispatcher & Archive 2 Loader
 # ---------------------------------------------------------------------------
 
 GROUP_DECODERS: Dict[int, Callable[[int, bytes], Any]] = {
+    GROUP_UNDERLAY: decode_underlay,
+    GROUP_OVERLAY: decode_overlay,
     GROUP_LOC: decode_loc,
     GROUP_ENUM: decode_enum,
     GROUP_NPC: decode_npc,
@@ -2038,6 +2269,7 @@ GROUP_DECODERS: Dict[int, Callable[[int, bytes], Any]] = {
     GROUP_VARBIT: decode_varbit,
     GROUP_VARP: decode_varp,
     GROUP_STRUCT: decode_struct,
+    GROUP_AREA: decode_area,
     GROUP_DBROW: decode_dbrow,
     GROUP_DBTABLE: decode_dbtable,
 }
@@ -2232,7 +2464,22 @@ def build_synthetic_fixtures() -> Dict[str, Any]:
             40: DBRowColumn(40, (36,), [("Help the Lumbridge Cook bake a cake.",)]),
         },
     )
+    underlay = UnderlayConfig(underlay_id=48, rgb=0x4E7A38)
+    overlay = OverlayConfig(overlay_id=24, rgb=0x336699, texture_id=1, hide_underlay=False, secondary_rgb=0x2B5B8A)
+    area = AreaConfig(
+        area_id=87,
+        sprite_id=1448,
+        name="Lumbridge",
+        text_color=0xFFE066,
+        text_size=1,
+        flags=3,
+        actions=["Inspect", None, None, None, None],
+        category=1049,
+    )
     return {
+        "underlay": underlay,
+        "overlay": overlay,
+        "area": area,
         "item": item,
         "npc": npc,
         "loc": loc,
@@ -2250,6 +2497,9 @@ def run_mock() -> Dict[str, Any]:
     """Run offline synthetic encode/decode parity verification across all key config types."""
     fx = build_synthetic_fixtures()
     codecs: List[Tuple[str, int, Any, Callable[[Any], bytes], Callable[[int, bytes], Any], int]] = [
+        ("underlay", GROUP_UNDERLAY, fx["underlay"], encode_underlay, decode_underlay, fx["underlay"].underlay_id),
+        ("overlay", GROUP_OVERLAY, fx["overlay"], encode_overlay, decode_overlay, fx["overlay"].overlay_id),
+        ("area", GROUP_AREA, fx["area"], encode_area, decode_area, fx["area"].area_id),
         ("item", GROUP_ITEM, fx["item"], encode_item, decode_item, fx["item"].item_id),
         ("npc", GROUP_NPC, fx["npc"], encode_npc, decode_npc, fx["npc"].npc_id),
         ("loc", GROUP_LOC, fx["loc"], encode_loc, decode_loc, fx["loc"].loc_id),
@@ -2319,6 +2569,8 @@ def run_smoke(
     unregistered_groups = [g for g in observed_groups if g not in ARCHIVE_2_SUBTYPES]
 
     group_order = [
+        ("underlay", GROUP_UNDERLAY),
+        ("overlay", GROUP_OVERLAY),
         ("loc", GROUP_LOC),
         ("enum", GROUP_ENUM),
         ("npc", GROUP_NPC),
@@ -2327,6 +2579,7 @@ def run_smoke(
         ("varbit", GROUP_VARBIT),
         ("varp", GROUP_VARP),
         ("struct", GROUP_STRUCT),
+        ("area", GROUP_AREA),
         ("dbrow", GROUP_DBROW),
         ("dbtable", GROUP_DBTABLE),
     ]

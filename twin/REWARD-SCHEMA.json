@@ -36,6 +36,7 @@
         "sweep",
         "train-rl",
         "replay-policy",
+        "atlas",
         "collision",
         "combat",
         "decoders",
@@ -52,7 +53,8 @@
         "osrs-twin-v01",
         "osrs-twin-v02",
         "osrs-twin-v03",
-        "osrs-twin-v04"
+        "osrs-twin-v04",
+        "osrs-twin-v05"
       ]
     },
     "workload": {
