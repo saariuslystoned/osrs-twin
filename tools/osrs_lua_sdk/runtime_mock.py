@@ -267,12 +267,13 @@ def run_with_watchdog(
     timeout_sec = timeout_ms / 1000.0
     deadline = time.monotonic() + timeout_sec
     target_tid = threading.get_ident()
-    finished = threading.Event()
-    timed_out = threading.Event()
+    finished = False
+    timed_out = False
 
     def _trace(frame: Any, event: str, arg: Any) -> Any:  # noqa: ARG001
+        nonlocal timed_out
         if time.monotonic() >= deadline:
-            timed_out.set()
+            timed_out = True
             raise WatchdogTimeoutError(f"Max pcall time of {timeout_ms} ms exceeded")
         return _trace
 
@@ -287,12 +288,18 @@ def run_with_watchdog(
     timer: Optional[threading.Timer] = None
 
     def _sigalrm_handler(_signum: int, _frame: Any) -> None:
-        timed_out.set()
+        nonlocal timed_out
+        if finished:
+            return
+        # Strictly lock-free: never touch threading.Event/Lock in a signal handler
+        # (calling Event.set() while interrupted inside _trace's Event.set() deadlocks).
+        timed_out = True
         raise WatchdogTimeoutError(f"Max pcall time of {timeout_ms} ms exceeded")
 
     def _timer_fire() -> None:
-        if not finished.is_set():
-            timed_out.set()
+        nonlocal timed_out
+        if not finished:
+            timed_out = True
             _inject_async_exception(target_tid, WatchdogTimeoutError)
 
     prev_trace = sys.gettrace()
@@ -311,8 +318,7 @@ def run_with_watchdog(
     except WatchdogTimeoutError:
         raise WatchdogTimeoutError(f"Max pcall time of {timeout_ms} ms exceeded") from None
     finally:
-        finished.set()
-        sys.settrace(prev_trace)
+        finished = True
         if use_sigalrm:
             signal.setitimer(signal.ITIMER_REAL, 0.0)
             if prev_alarm_handler is not None:
@@ -321,8 +327,9 @@ def run_with_watchdog(
                 signal.setitimer(signal.ITIMER_REAL, prev_itimer[0], prev_itimer[1])
         elif timer is not None:
             timer.cancel()
+        sys.settrace(prev_trace)
 
-    if timed_out.is_set() or time.monotonic() > deadline + 0.05:
+    if timed_out or time.monotonic() > deadline + 0.05:
         raise WatchdogTimeoutError(f"Max pcall time of {timeout_ms} ms exceeded")
     return result
 
