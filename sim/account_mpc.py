@@ -40,6 +40,7 @@ GE_TAX_EXEMPT_THRESHOLD = 50
 GE_TAX_CAP_GP = 5_000_000
 
 STRATEGIES: Tuple[str, ...] = (
+    "funded_ehp_net_positive",
     "bond_sustained_balanced",
     "max_rush_spend",
     "flip_heavy_conservative",
@@ -97,7 +98,7 @@ class AccountState:
     bond_gp: int
     skills: Dict[str, int]
     quests_done: FrozenSet[str]
-    goal: str = "quest_cape_bond_sustained"
+    goal: str = "funded_ehp_net_positive"
 
     def skill(self, name: str) -> int:
         return int(self.skills.get(name, 10 if name == "Hitpoints" else 1))
@@ -117,7 +118,7 @@ def build_account_state(
     mining: Optional[int] = None,
     quests_done: Optional[str] = None,
     state_json: Optional[Union[str, Path]] = None,
-    goal: str = "quest_cape_bond_sustained",
+    goal: str = "funded_ehp_net_positive",
 ) -> AccountState:
     """Build normalized ``AccountState`` from CLI flags and optional ``osrs-term status --json``."""
     skills: Dict[str, int] = {sk: (10 if sk == "Hitpoints" else 1) for sk in ALL_24_SKILLS}
@@ -437,6 +438,98 @@ def evaluate_p2p_unlocks(state: AccountState) -> Tuple[List[Dict[str, Any]], Lis
 
 
 # =============================================================================
+# Concrete Day-1 GE Starter Shopping List (~3.9M GP -> ~15.7M GP passive flips)
+# =============================================================================
+
+
+def build_day1_ge_shopping_list(state: AccountState) -> Dict[str, Any]:
+    """Build exact Day-1 GE Starter Shopping List filtered by current skills/quests."""
+    items: List[Dict[str, Any]] = []
+
+    def _item(
+        category: str,
+        name: str,
+        qty: int,
+        unit_gp: int,
+        purpose: str,
+        *,
+        skip: bool = False,
+    ) -> None:
+        if skip or qty <= 0:
+            return
+        items.append({
+            "category": category,
+            "item": name,
+            "qty": int(qty),
+            "est_unit_gp": int(unit_gp),
+            "est_total_gp": int(qty) * int(unit_gp),
+            "purpose": purpose,
+        })
+
+    # 1. Travel & Run Energy (~470k GP)
+    has_w330 = state.has_quest("w330_kit_owned")
+    _item("travel_kit", "Teleport to house (tablet)", 300, 600, "1-slot W330 PoH Nexus + Ornate Pool + Jewellery Box", skip=has_w330)
+    _item("travel_kit", "Amulet of glory(6)", 4, 13_000, "Edgeville / Draynor / Al Kharid / Karamja teleports", skip=has_w330)
+    _item("travel_kit", "Ring of dueling(8)", 15, 1_000, "Ferox Enclave / Castle Wars / Emir's Arena", skip=has_w330)
+    _item("travel_kit", "Games necklace(8)", 15, 1_200, "Burthorpe / Barbarian Outpost / Tears", skip=has_w330)
+    _item("travel_kit", "Ring of wealth (5)", 3, 15_000, "Grand Exchange / Falador Park direct teleport", skip=has_w330)
+    _item("travel_kit", "Stamina potion(4)", 20, 8_000, "Zero-walk continuous run on long quest legs", skip=has_w330)
+
+    # 2. Prayer 1->43 Overheads (~570k GP)
+    cur_pray = state.skill("Prayer")
+    if cur_pray < 43:
+        bones = max(1, math.ceil(max(0, level_to_xp(43) - level_to_xp(cur_pray)) / 252.0))
+        _item("prayer_43", "Dragon bones", bones, 2_850, f"Prayer {cur_pray}->43 at W330 lit Gilded Altar (10m)")
+
+    # 3. Magic 1->55 Power-Train & Teleports (~530k GP)
+    cur_mag = state.skill("Magic")
+    if cur_mag < 55:
+        _item("magic_55", "Elemental staves (Air/Fire/Water/Earth)", 4, 1_500, "Zero-cost elemental casting")
+        if cur_mag < 25 and not state.has_quest("imp_catcher"):
+            _item("magic_55", "Imp Catcher beads (Red/Yellow/Black/White)", 4, 2_250, "Instant +875 Magic XP (4m)")
+        if cur_mag < 37:
+            _item("magic_55", "Mind + Chaos runes (early strike/bolt pack)", 2_500, 45, "Fast 10->25 Magic combat/curse")
+        _item("magic_55", "Law rune", 1_500, 145, "Varrock/Lumby/Falador/Camelot/Ardy teleports & tele-training")
+        _item("magic_55", "Dust + Fire runes (combo tele pack)", 8_000, 6, "Compact standard spellbook runes")
+        _item("magic_55", "Nature rune", 500, 110, "High Alchemy (55 Magic) & Superheat")
+
+    # 4. Combat, Quest Bosses & Gear Upgrades (~650k GP)
+    _item("combat_gear", "Scimitar progression (Mithril/Addy/Rune) + Combat bracelet(6) + Str amulet", 1, 240_000, "Post-Waterfall 30->60 melee DPS kit")
+    _item("combat_gear", "Monkfish", 300, 400, "Primary questing & Slayer food")
+    _item("combat_gear", "Cooked karambwan", 200, 700, "1-tick combo-eat boss survival food")
+    _item("combat_gear", "Prayer potion(4)", 15, 10_000, "Protect overheads for Grand Tree / MM1 / DT1")
+
+    # 5. Upfront Quest-Bundle Tradeables (~220k GP)
+    _item("quest_bundle", "Next-10 P2P Quest tradeables + tools (Spade, 5x Rope, Hammer, Chisel, Anti-dragon shield)", 1, 220_000, "Pre-buy next 10 quests in 1 GE visit (zero mid-quest detours)")
+
+    # 6. Skilling Tools & EHP-Positive Dailies (Hunter Birdhouses + Farming Trees/Herbs, ~1.48M GP)
+    _item("ehp_dailies", "Pickaxe & Woodcutting axe sets (Bronze->Rune)", 1, 110_000, "Mining/WC progression & quest reqs")
+    if not state.has_quest("bone_voyage"):
+        _item("ehp_dailies", "Birdhouse EHP starter (20x Clockwork, 200x Logs, 2,000x Hops seeds)", 1, 180_000, "Passive Hunter 9->99 EHP + ~380k GP/day profit")
+    _item("ehp_dailies", "Ultracompost", 200, 1_100, "Disease-free high-yield Herb + Tree EHP runs")
+    _item("ehp_dailies", "Ranarr & Toadflax herb seeds (40x starter float)", 40, 15_000, "EHP-positive Farming + ~420k GP/day profit")
+    _item("ehp_dailies", "Tree & Fruit Tree saplings + payments (Oak->Maple/Papaya)", 1, 370_000, "Passive Farming 15->70+ Quest Cape EHP dailies")
+
+    total_gp = sum(int(i["est_total_gp"]) for i in items)
+    by_category: Dict[str, int] = {}
+    for i in items:
+        cat = str(i["category"])
+        by_category[cat] = by_category.get(cat, 0) + int(i["est_total_gp"])
+
+    liquid_reserve = min(350_000, int(state.cash_gp * 0.05))
+    passive_flip_capital = max(0, state.cash_gp - total_gp - liquid_reserve)
+
+    return {
+        "items": items,
+        "item_lines_count": len(items),
+        "total_cost_gp": total_gp,
+        "cost_by_category_gp": by_category,
+        "liquid_quest_buffer_gp": liquid_reserve,
+        "remaining_passive_ge_flip_capital_gp": passive_flip_capital,
+    }
+
+
+# =============================================================================
 # 20M GP Capital Allocator & 13-Day Bond Sustainability Monte Carlo Model
 # =============================================================================
 
@@ -446,23 +539,36 @@ def _simulate_strategy_mc(
     strategy: str,
     state: AccountState,
     unlocks: Sequence[Mapping[str, Any]],
+    day1_list: Mapping[str, Any],
     runs: int,
     seed: int,
 ) -> Dict[str, Any]:
     """Simulate 13-day Bond sustainability over ``runs`` Monte Carlo realizations."""
-    if strategy == "bond_sustained_balanced":
+    if strategy == "funded_ehp_net_positive":
         selected = [u for u in unlocks if u["tier"] in ("core", "balanced")]
-        # Reserve a small emergency liquid buffer of 350k GP for quest/food/supplies
+        reserve_gp = int(day1_list["liquid_quest_buffer_gp"])
+        # Spend full Day-1 GE Starter Shopping List (includes tree saplings + EHP dailies + all core/balanced unlocks)
+        extra_ehp_spend = max(0, int(day1_list["total_cost_gp"]) - sum(int(u["gp_cost"]) for u in selected))
+        daily_flip_rotations = 2.6  # 0-active-time 8-slot GE flips checked during normal bank trips
+        birdhouse_active = True     # EHP-positive Hunter daily
+        herb_active = True          # EHP-positive Farming daily
+        active_moneymaking_hours = 0.0
+    elif strategy == "bond_sustained_balanced":
+        selected = [u for u in unlocks if u["tier"] in ("core", "balanced")]
         reserve_gp = min(350_000, int(state.cash_gp * 0.05))
+        extra_ehp_spend = 0
         daily_flip_rotations = 2.5
         birdhouse_active = True
         herb_active = True
+        active_moneymaking_hours = 0.0
     elif strategy == "max_rush_spend":
         selected = list(unlocks)  # includes rush_buyables_and_bis_midgame
         reserve_gp = min(200_000, int(state.cash_gp * 0.02))
+        extra_ehp_spend = 0
         daily_flip_rotations = 1.6  # less attention/slots left for flipping
         birdhouse_active = True
         herb_active = False
+        active_moneymaking_hours = 0.0
     else:  # flip_heavy_conservative
         # Only ultra-high-ROI core unlocks capped <= 1.5M GP so ~18.5M GP stays flipping
         selected = []
@@ -472,9 +578,11 @@ def _simulate_strategy_mc(
                 selected.append(u)
                 spend_acc += int(u["gp_cost"])
         reserve_gp = min(200_000, int(state.cash_gp * 0.02))
+        extra_ehp_spend = 0
         daily_flip_rotations = 3.0
         birdhouse_active = any(u["unlock_id"] == "bone_voyage_birdhouses" for u in selected) or state.has_quest("bone_voyage")
         herb_active = False
+        active_moneymaking_hours = 0.0
 
     # Cap progression spend so we never go negative
     funded_unlocks: List[Dict[str, Any]] = []
@@ -484,6 +592,8 @@ def _simulate_strategy_mc(
         if progression_spend + c + reserve_gp <= state.cash_gp:
             funded_unlocks.append(dict(u))
             progression_spend += c
+    if extra_ehp_spend > 0 and progression_spend + extra_ehp_spend + reserve_gp <= state.cash_gp:
+        progression_spend += extra_ehp_spend
 
     working_flip_capital = max(0, state.cash_gp - progression_spend - reserve_gp)
     days = max(1, int(state.p2p_days_left))
@@ -563,6 +673,7 @@ def _simulate_strategy_mc(
 
     return {
         "strategy": strategy,
+        "active_moneymaking_hours": active_moneymaking_hours,
         "starting_gp": state.cash_gp,
         "progression_spend_gp": progression_spend,
         "liquid_reserve_gp": reserve_gp,
@@ -588,6 +699,8 @@ def _simulate_strategy_mc(
         "day_end_cash_gp_p10": int(round(p10_end_cash)),
         "day_end_cash_gp_p50": int(round(p50_end_cash)),
         "day_end_cash_gp_p90": int(round(p90_end_cash)),
+        "net_gp_positive_passively": bool(mean_end_cash >= state.cash_gp),
+        "net_gp_delta_after_bond_vs_start": int(round(surplus_mean - state.cash_gp)),
         "bond_covered": bool(p10_end_cash >= state.bond_gp),
         "bond_coverage_prob_pct": bond_prob,
         "surplus_after_bond_gp_mean": int(round(surplus_mean)),
@@ -784,9 +897,10 @@ def run_account_mpc(
     runs: int = 200,
     seed: int = 42,
 ) -> Dict[str, Any]:
-    """Compute dynamic capital allocation, 13-day Bond runway, inventory layouts, and next 5 actions."""
+    """Compute dynamic capital allocation, 13-day Bond runway, Day-1 GE shopping list & 28-slot layouts."""
     t0 = time.perf_counter()
     unlocks_ranked, completed_ids = evaluate_p2p_unlocks(state)
+    day1_list = build_day1_ge_shopping_list(state)
 
     strategies_out: Dict[str, Any] = {}
     for idx, strat in enumerate(STRATEGIES):
@@ -794,16 +908,18 @@ def run_account_mpc(
             strategy=strat,
             state=state,
             unlocks=unlocks_ranked,
+            day1_list=day1_list,
             runs=runs,
             seed=int(seed) + idx * 997,
         )
 
-    # Recommend `bond_sustained_balanced` when it covers the Bond at p10, else fallback to conservative
-    rec_strategy = (
-        "bond_sustained_balanced"
-        if strategies_out["bond_sustained_balanced"]["bond_covered"]
-        else "flip_heavy_conservative"
-    )
+    # Recommend `funded_ehp_net_positive` (0 active moneymaking, max EHP, net-GP-positive passively)
+    if state.goal == "funded_ehp_net_positive" and strategies_out["funded_ehp_net_positive"]["bond_covered"]:
+        rec_strategy = "funded_ehp_net_positive"
+    elif strategies_out["bond_sustained_balanced"]["bond_covered"]:
+        rec_strategy = "bond_sustained_balanced"
+    else:
+        rec_strategy = "flip_heavy_conservative"
     rec_plan = strategies_out[rec_strategy]
 
     # Build top-5 immediate actions ordered by ROI & prerequisite urgency
@@ -834,6 +950,7 @@ def run_account_mpc(
             "p2p_days_left": state.p2p_days_left,
             "bond_gp": state.bond_gp,
             "goal": state.goal,
+            "active_moneymaking_hours_policy": 0.0,
             "key_skills": {
                 "Magic": state.skill("Magic"),
                 "Prayer": state.skill("Prayer"),
@@ -847,6 +964,7 @@ def run_account_mpc(
         "replan_ms": replan_ms,
         "recommended_strategy": rec_strategy,
         "next_5_actions": next_5_actions,
+        "day1_ge_shopping_list": day1_list,
         "capital_plan": {
             "recommended_strategy": rec_strategy,
             "starting_gp": state.cash_gp,
@@ -859,11 +977,13 @@ def run_account_mpc(
             "strategy": rec_strategy,
             "p2p_days_left": state.p2p_days_left,
             "bond_cost_gp": state.bond_gp,
+            "active_moneymaking_hours": rec_plan["active_moneymaking_hours"],
             "projected_daily_gp": rec_plan["projected_daily_gp"],
             "projected_period_income_gp": rec_plan["projected_period_income_gp"],
             "day_end_cash_gp_mean": rec_plan["day_end_cash_gp_mean"],
             "day_end_cash_gp_p10": rec_plan["day_end_cash_gp_p10"],
             "day_end_cash_gp_p90": rec_plan["day_end_cash_gp_p90"],
+            "net_gp_positive_passively": rec_plan["net_gp_positive_passively"],
             "bond_covered": rec_plan["bond_covered"],
             "bond_coverage_prob_pct": rec_plan["bond_coverage_prob_pct"],
             "surplus_after_bond_gp_mean": rec_plan["surplus_after_bond_gp_mean"],
@@ -885,7 +1005,7 @@ def run_account_mpc_verdict(
     mining: Optional[int] = None,
     quests_done: Optional[str] = None,
     state_json: Optional[Union[str, Path]] = None,
-    goal: str = "quest_cape_bond_sustained",
+    goal: str = "funded_ehp_net_positive",
     runs: int = 200,
     seed: int = 42,
     mock: bool = True,
@@ -910,9 +1030,11 @@ def run_account_mpc_verdict(
     checks: Dict[str, Any] = {
         "schema_valid": plan["schema"] == ACCOUNT_MPC_SCHEMA,
         "replan_under_300ms": float(plan["replan_ms"]) < 300.0,
-        "three_strategies_simulated": len(strats) == 3,
+        "four_strategies_simulated": len(strats) == 4,
         "five_phase_layouts_optimized": len(plan["inventory_layouts"]) == 5,
         "next_actions_nonempty": len(plan["next_5_actions"]) >= 1,
+        "day1_shopping_list_present": len(plan["day1_ge_shopping_list"]["items"]) >= 5,
+        "funded_ehp_zero_active_moneymaking": strats["funded_ehp_net_positive"]["active_moneymaking_hours"] == 0.0,
         "balanced_outperforms_rush_on_surplus": (
             strats["bond_sustained_balanced"]["surplus_after_bond_gp_mean"]
             > strats["max_rush_spend"]["surplus_after_bond_gp_mean"]
@@ -952,6 +1074,7 @@ __all__ = [
     "STRATEGIES",
     "AccountState",
     "build_account_state",
+    "build_day1_ge_shopping_list",
     "compute_ge_tax",
     "evaluate_p2p_unlocks",
     "optimize_inventory_layouts",

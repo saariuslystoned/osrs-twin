@@ -2650,7 +2650,7 @@ def run_account_mpc_cmd(
     mining: Optional[int] = None,
     quests_done: Optional[str] = None,
     state_json: Optional[Path] = None,
-    goal: str = "quest_cape_bond_sustained",
+    goal: str = "funded_ehp_net_positive",
     runs: int = 200,
     seed: int = 42,
     mock: bool = True,
@@ -3050,6 +3050,17 @@ def _print_account_mpc_human(verdict: Dict[str, Any]) -> None:
             f"saves={a['hours_saved']:.1f}h ({a['hours_saved_per_m_gp']:.1f} h/M GP)"
             + (f" | +{a['passive_gp_per_day_unlocked']:,d} GP/day" if a["passive_gp_per_day_unlocked"] else "")
         )
+    sl = m.get("day1_ge_shopping_list", {})
+    if sl:
+        print(
+            f"\n  [Day-1 GE Starter Shopping List] total={sl.get('total_cost_gp', 0):,d} GP "
+            f"| buffer={sl.get('liquid_quest_buffer_gp', 0):,d} GP "
+            f"| passive_GE_flip_cap={sl.get('remaining_passive_ge_flip_capital_gp', 0):,d} GP"
+        )
+        for it in sl.get("items", []):
+            print(
+                f"  - [{it['category']:12s}] {it['qty']:>5,d}x {it['item']} (~{it['est_total_gp']:,d} GP) — {it['purpose']}"
+            )
     print("\n  [Optimal 28-Slot Inventory Layouts by Phase]")
     for pid, lay in m.get("inventory_layouts", {}).items():
         print(
@@ -3246,7 +3257,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_am.add_argument("--mining", type=int, default=None, help="Current Mining level")
     p_am.add_argument("--quests-done", default="", help="Comma-separated completed quest names/IDs")
     p_am.add_argument("--state-json", type=Path, default=None, help="Optional JSON file from `osrs-term status --json`")
-    p_am.add_argument("--goal", default="quest_cape_bond_sustained", help="Optimization goal (default: quest_cape_bond_sustained)")
+    p_am.add_argument("--goal", default="funded_ehp_net_positive", help="Optimization goal (default: funded_ehp_net_positive)")
     p_am.add_argument("--runs", type=int, default=200, help="Monte Carlo runs per strategy (default: 200)")
     p_am.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
     p_am.add_argument("--mock", action="store_true", help="Run strictly offline with default/flag state")

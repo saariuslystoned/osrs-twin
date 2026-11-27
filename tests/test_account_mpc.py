@@ -48,20 +48,30 @@ class TestAccountMPC(unittest.TestCase):
         plan = run_account_mpc(state, runs=200, seed=42)
         self.assertEqual(plan["schema"], ACCOUNT_MPC_SCHEMA)
         self.assertLess(plan["replan_ms"], 300.0, f"replan_ms too slow: {plan['replan_ms']}")
-        self.assertEqual(plan["recommended_strategy"], "bond_sustained_balanced")
+        self.assertEqual(plan["recommended_strategy"], "funded_ehp_net_positive")
 
         strats = plan["capital_plan"]["strategies_comparison"]
         self.assertEqual(set(strats.keys()), set(STRATEGIES))
 
+        ehp = strats["funded_ehp_net_positive"]
         bal = strats["bond_sustained_balanced"]
         rush = strats["max_rush_spend"]
         cons = strats["flip_heavy_conservative"]
 
+        self.assertEqual(ehp["active_moneymaking_hours"], 0.0)
+        self.assertTrue(ehp["bond_covered"])
+        self.assertTrue(ehp["net_gp_positive_passively"])
         self.assertTrue(bal["bond_covered"])
         self.assertGreaterEqual(bal["bond_coverage_prob_pct"], 95.0)
         self.assertGreater(bal["surplus_after_bond_gp_mean"], rush["surplus_after_bond_gp_mean"])
         self.assertGreater(cons["working_flip_capital_gp"], rush["working_flip_capital_gp"])
         self.assertEqual(len(plan["next_5_actions"]), 5)
+
+        # Verify Day-1 GE Starter Shopping List (~3-5M GP out of 20M, ~15M+ passive flip cap)
+        sl = plan["day1_ge_shopping_list"]
+        self.assertGreaterEqual(sl["total_cost_gp"], 3_000_000)
+        self.assertLessEqual(sl["total_cost_gp"], 5_000_000)
+        self.assertGreaterEqual(sl["remaining_passive_ge_flip_capital_gp"], 14_500_000)
 
         # Verify all 5 inventory phase layouts & k=0..8 sweeps
         layouts = plan["inventory_layouts"]
@@ -155,7 +165,8 @@ class TestAccountMPC(unittest.TestCase):
     def test_cli_account_mpc_human_mode(self) -> None:
         proc = _run_twin("account-mpc", "--runs", "50")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
-        self.assertIn("account-mpc (bond_sustained_balanced): PASS", proc.stdout)
+        self.assertIn("account-mpc (funded_ehp_net_positive): PASS", proc.stdout)
+        self.assertIn("Day-1 GE Starter Shopping List", proc.stdout)
         self.assertIn("Next 5 Highest-ROI Actions", proc.stdout)
 
 
