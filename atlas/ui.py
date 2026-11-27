@@ -114,7 +114,7 @@ ATLAS_HTML = r"""<!doctype html>
 
   /* Right Dockable Sidebar */
   .sidebar { background: var(--panel); border-left: 1px solid var(--border); display: flex; flex-direction: column; overflow: hidden; }
-  .tabs { display: grid; grid-template-columns: repeat(5, 1fr); border-bottom: 1px solid var(--border); background: var(--bg); }
+  .tabs { display: grid; grid-template-columns: repeat(6, 1fr); border-bottom: 1px solid var(--border); background: var(--bg); }
   .tab {
     padding: 9px 4px; text-align: center; font-size: 11.5px; font-weight: 600; color: var(--muted);
     cursor: pointer; border-bottom: 2px solid transparent; user-select: none;
@@ -198,6 +198,7 @@ ATLAS_HTML = r"""<!doctype html>
       <label class="chk"><input type="checkbox" id="laySkill" /><span class="sw" style="background:#fb923c"></span>Anvils / Furnaces / Ranges</label>
       <label class="chk"><input type="checkbox" id="layQuests" checked /><span class="sw" style="background:#60a5fa"></span>Quest Starts</label>
       <label class="chk"><input type="checkbox" id="layLabels" checked /><span class="sw" style="background:#e6edf7"></span>Region Labels</label>
+      <label class="chk"><input type="checkbox" id="layLua" checked /><span class="sw" style="background:#34d399"></span>Lua 5.1 &amp; Play HUD</label>
     </div>
     <div class="zoom-box">
       <button id="btnZoomIn" title="Zoom in">+</button>
@@ -210,6 +211,7 @@ ATLAS_HTML = r"""<!doctype html>
   <div class="sidebar">
     <div class="tabs">
       <div class="tab active" data-tab="inspector">Inspect</div>
+      <div class="tab" data-tab="play">Play/Lua</div>
       <div class="tab" data-tab="live">Live Me</div>
       <div class="tab" data-tab="nearest">Nearest</div>
       <div class="tab" data-tab="router">Route</div>
@@ -226,6 +228,39 @@ ATLAS_HTML = r"""<!doctype html>
         </div>
       </div>
       <div id="inspectorBody"></div>
+    </div>
+
+    <div class="pane" id="pane-play">
+      <div class="card">
+        <h3>Play Session &amp; Lua 5.1 Sandbox <span class="badge" id="playBackendBadge">idle</span></h3>
+        <div class="muted" id="playSummary">Start with <code>python3 -m client serve</code> or <code>tui --hud-port 8765</code> to attach live session &amp; Lua 5.1 plugins.</div>
+        <div class="btn-row" style="margin-top:8px;">
+          <input id="playCmdInput" type="text" placeholder="go bank | walk 3225 3218 | attack goblin | tp varrock" style="flex:1;padding:6px 8px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;font-size:12px;" />
+          <button class="primary" id="btnPlayRun">Run</button>
+        </div>
+        <div class="btn-row">
+          <button id="btnPlayTick">Tick +1</button>
+          <button id="btnPlayGoBank">Go Bank</button>
+          <button id="btnPlayAttack">Attack</button>
+          <button id="btnPlayLoot">Loot</button>
+          <button id="btnPlayReloadLua">Reload Lua</button>
+          <button id="btnPlayFlyMe">Fly to Me</button>
+        </div>
+        <div id="playCmdOut" class="muted" style="font-family:var(--mono);font-size:11px;margin-top:4px;"></div>
+      </div>
+      <div id="playLuaPanels"></div>
+      <div class="card">
+        <h3>Live Lua 5.1 REPL (<code>osrs.*</code>)</h3>
+        <div class="btn-row">
+          <input id="luaEvalInput" type="text" value="osrs.Collision.getBitFlags(3222, 3218, 0)" style="flex:1;padding:6px 8px;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:6px;font-family:var(--mono);font-size:11.5px;" />
+          <button class="primary" id="btnLuaEval">Eval</button>
+        </div>
+        <pre id="luaEvalOut" style="font-family:var(--mono);font-size:11px;color:var(--green);margin:6px 0 0 0;white-space:pre-wrap;"></pre>
+      </div>
+      <div class="card">
+        <h3>Session Events</h3>
+        <div id="playChatLog" class="muted" style="font-family:var(--mono);font-size:11px;"></div>
+      </div>
     </div>
 
     <div class="pane" id="pane-live">
@@ -634,6 +669,77 @@ function render() {
     ctx.lineWidth = 2;
     ctx.strokeRect(sx, sy, Math.max(4, state.zoom), Math.max(4, state.zoom));
   }
+
+  // Live Play Session + Lua 5.1 Overlays
+  const layLua = document.getElementById("layLua") && document.getElementById("layLua").checked;
+  if (layLua && state.playState && state.playState.active) {
+    const w = state.playState.world;
+    const p = w && w.player;
+    const ov = (state.playState.lua && state.playState.lua.overlays) || {};
+    // Lua tile overlays (safespots, POIs, custom highlights)
+    for (const t of (ov.tiles || [])) {
+      const [tx, ty] = worldToScreen(t.x, t.y + 1);
+      ctx.fillStyle = (t.color || "#34d399") + "55";
+      ctx.fillRect(tx, ty, Math.max(3, state.zoom), Math.max(3, state.zoom));
+      ctx.strokeStyle = t.color || "#34d399";
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(tx, ty, Math.max(3, state.zoom), Math.max(3, state.zoom));
+      if (t.label && state.zoom >= 8) {
+        ctx.font = "600 9.5px monospace";
+        ctx.fillStyle = t.color || "#34d399";
+        ctx.fillText(t.label, tx + 2, ty + Math.max(9, state.zoom - 2));
+      }
+    }
+    // Lua line overlays (LoS rays, POI compass vectors)
+    for (const ln of (ov.lines || [])) {
+      const [x1, y1] = worldToScreen(ln.x1 + 0.5, ln.y1 + 0.5);
+      const [x2, y2] = worldToScreen(ln.x2 + 0.5, ln.y2 + 0.5);
+      ctx.strokeStyle = ln.color || "#38bdf8";
+      ctx.lineWidth = 1.8;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    // Queued BFS path
+    if (p && p.path_queue && p.path_queue.length) {
+      ctx.strokeStyle = "#f0b429";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      const [sx0, sy0] = worldToScreen(p.x + 0.5, p.y + 0.5);
+      ctx.moveTo(sx0, sy0);
+      for (const pt of p.path_queue) {
+        const [px2, py2] = worldToScreen(pt[0] + 0.5, pt[1] + 0.5);
+        ctx.lineTo(px2, py2);
+      }
+      ctx.stroke();
+    }
+    // Ground drops
+    for (const g of ((w && w.ground_items) || [])) {
+      const [gx, gy] = worldToScreen(g.x + 0.5, g.y + 0.5);
+      ctx.fillStyle = "#e879f9";
+      ctx.beginPath(); ctx.arc(gx, gy, Math.max(3, state.zoom * 0.28), 0, Math.PI * 2); ctx.fill();
+    }
+    // Live NPCs
+    for (const n of ((w && w.npcs) || [])) {
+      if (!n.alive) continue;
+      const [nx, ny] = worldToScreen(n.x + 0.5, n.y + 0.5);
+      ctx.fillStyle = "#f87171";
+      ctx.beginPath(); ctx.arc(nx, ny, Math.max(4, state.zoom * 0.35), 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#111"; ctx.lineWidth = 1; ctx.stroke();
+      if (state.zoom >= 5) {
+        ctx.font = "600 10px sans-serif";
+        ctx.fillStyle = "#fecaca";
+        ctx.fillText(`${n.name} (${n.hp}/${n.max_hp})`, nx + 6, ny + 3);
+      }
+    }
+    // Live Player marker
+    if (p && (p.plane || 0) === state.plane) {
+      const [pxs, pys] = worldToScreen(p.x + 0.5, p.y + 0.5);
+      ctx.fillStyle = "#f0b429";
+      ctx.beginPath(); ctx.arc(pxs, pys, Math.max(5, state.zoom * 0.42), 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.stroke();
+    }
+  }
 }
 
 function flyTo(x, y, plane = null, zoom = null) {
@@ -710,7 +816,7 @@ document.querySelectorAll(".tab").forEach(t => t.addEventListener("click", () =>
 document.getElementById("liveChip").addEventListener("click", () => switchTab("live"));
 
 // Layer checkboxes & zoom buttons
-["layTerrain","layWalls","laySafe1","laySafe2","layBanks","layAltars","laySkill","layQuests","layLabels"]
+["layTerrain","layWalls","laySafe1","laySafe2","layBanks","layAltars","laySkill","layQuests","layLabels","layLua"]
   .forEach(id => document.getElementById(id).addEventListener("change", render));
 document.getElementById("btnZoomIn").addEventListener("click", () => { state.zoom = Math.min(36, state.zoom * 1.4); render(); });
 document.getElementById("btnZoomOut").addEventListener("click", () => { state.zoom = Math.max(0.22, state.zoom / 1.4); render(); });
@@ -1072,6 +1178,81 @@ function renderLivePane(ls) {
     </div>`;
 }
 
+// Live Play Session + Lua 5.1 Poller
+async function refreshPlay() {
+  try {
+    const ps = await api("/api/play/state");
+    state.playState = ps;
+    renderPlayPane(ps);
+    if (ps && ps.active) render();
+  } catch (_) {}
+}
+
+function renderPlayPane(ps) {
+  const badge = document.getElementById("playBackendBadge");
+  const sum = document.getElementById("playSummary");
+  const panelsEl = document.getElementById("playLuaPanels");
+  const logEl = document.getElementById("playChatLog");
+  if (!ps || !ps.active) {
+    badge.textContent = "idle";
+    return;
+  }
+  const w = ps.world || {};
+  const p = w.player || {};
+  const lua = ps.lua || {};
+  badge.textContent = `${w.backend} • t${w.tick || 0}`;
+  sum.innerHTML = `Pos <b>(${p.x}, ${p.y}, P${p.plane || 0})</b> [${esc(w.area_label || "")}] • HP <b>${p.hp}/${p.max_hp}</b> • ${esc(lua.lua_version || "Lua off")} (${Object.keys(lua.plugins || {}).length} plugins)`;
+  const phtml = (lua.panels || []).map(pan =>
+    `<div class="card"><h3>${esc(pan.title)} <span class="badge">${esc(pan.plugin)}</span></h3>` +
+    (pan.lines || []).map(l => `<div style="font-family:var(--mono);font-size:11.5px;margin:2px 0;">${esc(l)}</div>`).join("") +
+    `</div>`
+  ).join("");
+  panelsEl.innerHTML = phtml || `<div class="card"><div class="muted">No Lua plugin panels active.</div></div>`;
+  logEl.innerHTML = (w.chat_log || []).slice(-8).map(l => `<div>${esc(l)}</div>`).join("") || "No events yet.";
+}
+
+async function runPlayCmd(cmd) {
+  const r = await fetch("/api/play/cmd", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cmd }),
+  });
+  const d = await r.json();
+  document.getElementById("playCmdOut").textContent = d.result ? d.result.message : (d.error || "err");
+  if (d.state) {
+    state.playState = d.state;
+    renderPlayPane(d.state);
+    render();
+  }
+}
+
+document.getElementById("btnPlayRun").addEventListener("click", () => {
+  const inp = document.getElementById("playCmdInput");
+  if (inp.value.trim()) runPlayCmd(inp.value.trim());
+});
+document.getElementById("playCmdInput").addEventListener("keydown", e => {
+  if (e.key === "Enter" && e.target.value.trim()) runPlayCmd(e.target.value.trim());
+});
+document.getElementById("btnPlayTick").addEventListener("click", () => runPlayCmd("tick 1"));
+document.getElementById("btnPlayGoBank").addEventListener("click", () => runPlayCmd("go bank"));
+document.getElementById("btnPlayAttack").addEventListener("click", () => runPlayCmd("attack goblin"));
+document.getElementById("btnPlayLoot").addEventListener("click", () => runPlayCmd("loot"));
+document.getElementById("btnPlayReloadLua").addEventListener("click", () => runPlayCmd("lua reload"));
+document.getElementById("btnPlayFlyMe").addEventListener("click", () => {
+  const p = state.playState && state.playState.world && state.playState.world.player;
+  if (p) flyTo(p.x, p.y, p.plane || 0, Math.max(state.zoom, 10));
+});
+document.getElementById("btnLuaEval").addEventListener("click", async () => {
+  const code = document.getElementById("luaEvalInput").value.trim();
+  const r = await fetch("/api/play/lua/eval", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code }),
+  });
+  const d = await r.json();
+  document.getElementById("luaEvalOut").textContent = d.ok ? `=> ${d.result_str}` : `ERROR: ${d.error}`;
+});
+
 // Bootstrap
 (async function init() {
   const stats = await api("/api/stats");
@@ -1087,7 +1268,14 @@ function renderLivePane(ls) {
   });
   resizeCanvas();
   await refreshLive();
+  await refreshPlay();
+  if (state.playState && state.playState.active) {
+    switchTab("play");
+    const p = state.playState.world && state.playState.world.player;
+    if (p) flyTo(p.x, p.y, p.plane || 0, 12);
+  }
   setInterval(refreshLive, 4000);
+  setInterval(refreshPlay, 600);
 })();
 </script>
 </body>

@@ -22,6 +22,7 @@ def make_atlas_handler(
     *,
     runs_dir: Optional[Path] = None,
     mock_mode: bool = False,
+    play_session: Optional[Any] = None,
 ):
     """Build a ThreadingHTTPServer handler class bound to `atlas`."""
 
@@ -181,9 +182,52 @@ def make_atlas_handler(
                     )
                     return
 
+                if path == "/api/play/state":
+                    if play_session is None:
+                        self._send_json({"active": False})
+                    else:
+                        snap = play_session.get_full_state()
+                        snap["active"] = True
+                        self._send_json(snap)
+                    return
+
                 self._send_json({"error": "not_found", "path": path}, status=HTTPStatus.NOT_FOUND)
             except Exception as exc:
                 self._send_json({"error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
+
+        def do_POST(self) -> None:  # noqa: N802
+            parsed = urllib.parse.urlparse(self.path)
+            path = parsed.path
+            try:
+                if play_session is None:
+                    self._send_json({"ok": False, "error": "play_session_inactive"}, status=HTTPStatus.BAD_REQUEST)
+                    return
+                clen = int(self.headers.get("Content-Length", "0") or "0")
+                raw = self.rfile.read(min(clen, 65536)) if clen > 0 else b"{}"
+                body = json.loads(raw.decode("utf-8")) if raw else {}
+
+                if path == "/api/play/cmd":
+                    res = play_session.execute_command(str(body.get("cmd", "")))
+                    snap = play_session.get_full_state()
+                    snap["active"] = True
+                    self._send_json({"result": res, "state": snap})
+                    return
+
+                if path == "/api/play/lua/reload":
+                    res = play_session.execute_command("lua reload")
+                    snap = play_session.get_full_state()
+                    snap["active"] = True
+                    self._send_json({"result": res, "state": snap})
+                    return
+
+                if path == "/api/play/lua/eval":
+                    res = play_session.lua.eval_code(str(body.get("code", "")))
+                    self._send_json(res)
+                    return
+
+                self._send_json({"error": "not_found", "path": path}, status=HTTPStatus.NOT_FOUND)
+            except Exception as exc:
+                self._send_json({"ok": False, "error": str(exc)}, status=HTTPStatus.BAD_REQUEST)
 
     return AtlasRequestHandler
 
@@ -195,12 +239,13 @@ def create_atlas_server(
     port: int = 8765,
     runs_dir: Optional[Union[str, Path]] = None,
     mock_mode: bool = False,
+    play_session: Optional[Any] = None,
 ) -> Tuple[ThreadingHTTPServer, AtlasDB]:
     """Create a localhost-only ThreadingHTTPServer for the interactive Web Atlas."""
     if host not in ("127.0.0.1", "localhost", "::1"):
         raise ValueError(f"Atlas server only binds to localhost loopback, got host={host!r}")
     atlas = AtlasDB(db_path)
     rdir = Path(runs_dir) if runs_dir is not None else None
-    handler_cls = make_atlas_handler(atlas, runs_dir=rdir, mock_mode=mock_mode)
+    handler_cls = make_atlas_handler(atlas, runs_dir=rdir, mock_mode=mock_mode, play_session=play_session)
     server = ThreadingHTTPServer((host, int(port)), handler_cls)
     return server, atlas
