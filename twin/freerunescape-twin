@@ -2590,9 +2590,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_st = sub.add_parser("self-test", help="Verify all 7 clean-room digital twin pillars")
     p_st.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
-    p_b = sub.add_parser("bench", help="Benchmark single-agent and multi-agent 600 ms tick throughput")
-    p_b.add_argument("--ticks", type=int, default=2000, help="Single-agent tick count (default: 2000)")
+    p_b = sub.add_parser("bench", help="Benchmark single-agent, multi-agent, or multi-world pthreads throughput")
+    p_b.add_argument("--ticks", type=int, default=2000, help="Tick count (default: 2000 single-agent; 50 when --worlds set)")
     p_b.add_argument("--agents", type=int, default=100, help="Multi-agent count (default: 100)")
+    p_b.add_argument("--worlds", default="", help="Comma-separated concurrent world counts for C11 pthreads scale sweep (e.g. 1,100,1000,10000)")
+    p_b.add_argument("--threads", type=int, default=0, help="Worker thread count for --worlds sweep (0 = all online CPUs)")
+    p_b.add_argument("--shared-map", type=int, default=1, choices=[0, 1], help="Share one read-only CollisionMap across worlds (default: 1)")
+    p_b.add_argument("--compare-shared", action="store_true", help="Also measure unshared 1000-world baseline for memory/L3 comparison")
     p_b.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_et = sub.add_parser("emit-trace", help="Emit deterministic Dink, WikiSync, and observer traces")
@@ -2679,6 +2683,28 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 0 if verdict["pass"] else 1
 
     if ns.command == "bench":
+        if ns.worlds:
+            bench_bin = REPO_ROOT / "build" / "bench_scale"
+            if not bench_bin.is_file():
+                print("build/bench_scale not built (run `make build`)", file=sys.stderr)
+                return 1
+            cmd = [
+                str(bench_bin),
+                "--worlds",
+                ns.worlds,
+                "--ticks",
+                str(max(1, 50 if ns.ticks == 2000 else ns.ticks)),
+                "--threads",
+                str(max(0, ns.threads)),
+                "--shared",
+                str(ns.shared_map),
+            ]
+            if ns.compare_shared:
+                cmd.append("--compare-shared")
+            if ns.json:
+                cmd.append("--json")
+            p = subprocess.run(cmd)
+            return p.returncode
         verdict = run_bench(lib, ticks=max(1, ns.ticks), agents=max(1, ns.agents))
         if ns.json:
             print(json.dumps(verdict, indent=2))

@@ -9,14 +9,15 @@ BUILD_DIR := $(THIS_DIR)/build
 INCS     := -I$(THIS_DIR)/include -I$(THIS_DIR)/src
 CFLAGS   := -std=c11 -O2 -Wall -Wextra -Werror $(INCS)
 CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Werror -fno-exceptions -fno-rtti $(INCS)
-LDFLAGS  := -lm
+LDFLAGS  := -lm -lpthread
 
 SRCS := \
 	$(THIS_DIR)/src/frs_collision.c \
 	$(THIS_DIR)/src/frs_combat.c \
 	$(THIS_DIR)/src/frs_varstore.c \
 	$(THIS_DIR)/src/frs_world.c \
-	$(THIS_DIR)/src/frs_world_graph.c
+	$(THIS_DIR)/src/frs_world_graph.c \
+	$(THIS_DIR)/src/frs_vec_env.c
 
 HDRS := \
 	$(THIS_DIR)/include/freerunescape.h
@@ -24,17 +25,18 @@ HDRS := \
 OBJS    := $(patsubst $(THIS_DIR)/src/%.c,$(BUILD_DIR)/obj/%.o,$(SRCS))
 PICOBJS := $(patsubst $(THIS_DIR)/src/%.c,$(BUILD_DIR)/pic/%.o,$(SRCS))
 
-LIB      := $(BUILD_DIR)/libfreerunescape.a
+LIB         := $(BUILD_DIR)/libfreerunescape.a
 # Non-.so/.dylib extension keeps clean-room-audit.sh green while ctypes.CDLL loads cleanly.
-SHLIB    := $(BUILD_DIR)/libfreerunescape.frslib
-TEST_C11 := $(BUILD_DIR)/test_c11_abi
-TEST_CXX := $(BUILD_DIR)/test_cxx17_abi
+SHLIB       := $(BUILD_DIR)/libfreerunescape.frslib
+TEST_C11    := $(BUILD_DIR)/test_c11_abi
+TEST_CXX    := $(BUILD_DIR)/test_cxx17_abi
+BENCH_SCALE := $(BUILD_DIR)/bench_scale
 
-.PHONY: all build lib shlib verify-headers test py-test self-test bench hal-check audit verify clean
+.PHONY: all build lib shlib verify-headers test py-test self-test bench bench-scale hal-check audit verify clean
 
 all: build
 
-build: lib shlib $(TEST_C11) $(TEST_CXX)
+build: lib shlib $(TEST_C11) $(TEST_CXX) $(BENCH_SCALE)
 
 lib: $(LIB)
 
@@ -64,6 +66,10 @@ $(TEST_CXX): $(THIS_DIR)/tests/test_cxx17_abi.cpp $(LIB) $(HDRS)
 	@mkdir -p $(dir $@)
 	$(HOST_CXX) $(CXXFLAGS) $< $(LIB) -o $@ $(LDFLAGS)
 
+$(BENCH_SCALE): $(THIS_DIR)/tests/bench_scale.c $(LIB) $(HDRS)
+	@mkdir -p $(dir $@)
+	$(HOST_CC) $(CFLAGS) $< $(LIB) -o $@ $(LDFLAGS)
+
 verify-headers: $(THIS_DIR)/include/freerunescape.h
 	$(HOST_CC) -x c -std=c11 -fsyntax-only -Wall -Wextra -Werror -I$(THIS_DIR)/include $(THIS_DIR)/include/freerunescape.h
 	$(HOST_CXX) -x c++ -std=c++17 -fsyntax-only -Wall -Wextra -Werror -I$(THIS_DIR)/include $(THIS_DIR)/include/freerunescape.h
@@ -86,6 +92,9 @@ hal-check: build
 
 bench: build
 	$(PYTHON) $(THIS_DIR)/twin/freerunescape-twin bench
+
+bench-scale: $(BENCH_SCALE)
+	$(BENCH_SCALE) --worlds 1,100,1000,5000,10000 --ticks 50 --json
 
 audit:
 	bash $(THIS_DIR)/scripts/clean-room-audit.sh
