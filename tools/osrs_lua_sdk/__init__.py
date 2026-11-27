@@ -6,6 +6,12 @@ SPDX-License-Identifier: Apache-2.0
 
 from __future__ import annotations
 
+from .lua_engine import (
+    DEFAULT_PLUGINS_DIR,
+    RUNTIME_LUA,
+    LuaPluginHost,
+    find_lua51_binary,
+)
 from .runtime_mock import (
     ALL_COLLISION_FLAGS,
     CLIENT_TRIGGER_TYPE_COUNT,
@@ -33,7 +39,11 @@ __all__ = [
     "ALL_COLLISION_FLAGS",
     "CLIENT_TRIGGER_TYPE_COUNT",
     "CLIENT_TRIGGER_TYPES",
+    "DEFAULT_PLUGINS_DIR",
     "DEFAULT_WATCHDOG_MS",
+    "RUNTIME_LUA",
+    "LuaPluginHost",
+    "find_lua51_binary",
     "EXPOSED_COLLISION_FLAG_COUNT",
     "EXPOSED_COLLISION_FLAGS",
     "GAME_STATE_TRIGGER_COUNT",
