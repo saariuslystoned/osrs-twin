@@ -1,15 +1,16 @@
 # freerunescape
 
-Clean-room open-source digital twin, C11/C++17 collision & 600 ms tick kernel, zero-copy pthreads vectorized RL environment (`OSRSVecEnv`), vectorized PPO & GRPO trainer, PvM combat triangle, multi-region world-graph router, OpenRS2 64x64 region map loader, binary cache/CS2 decoders, Lua plugin SDK stubs, RL/GRPO + Copilot evaluation harness, multi-core Google Colab sweep runner, live telemetry parity bridge, and interactive 2D HTML5 Canvas trained-policy replay viewer (`v0.4`).
+Clean-room open-source digital twin, C11/C++17 collision/safespot & 600 ms tick kernel, Complete OSRS World & Cache Atlas (`atlas/`), zero-copy pthreads vectorized RL environment (`OSRSVecEnv`), vectorized PPO & GRPO trainer, PvM combat triangle, multi-region world-graph router, OpenRS2 map/config/CS2 decoders, Lua plugin SDK stubs, live telemetry parity bridge, and interactive zero-CDN HTML5 Canvas Web Atlas & policy replay viewer (`v0.5`).
 
 ## Architecture Overview
 
 ```text
-include/freerunescape.h   Frozen C11 / C++17 ABI v0.4 (32-bit flags, PvM combat triangle, world-graph router, pthreads vec-env + batch RL masks/rollout/snapshots, 0xC0 functor, 5 std140 UBOs)
+include/freerunescape.h   Frozen C11 / C++17 ABI v0.5 (32-bit flags, C11 safespot/component scanner, PvM combat triangle, world-graph router, pthreads vec-env + batch RL, 0xC0 functor, 5 std140 UBOs)
         │
         ├── src/          Pure C11 runtime -> build/libfreerunescape.a & build/libfreerunescape.frslib
+        ├── atlas/        Complete OSRS World & Cache SQLite+FTS5 Atlas, C11 safespot indexer, zero-CDN 127.0.0.1 Web HUD, CLI & MCP server
         ├── sim/          Python headless multi-agent simulator, OSRSVecEnv, PPO/GRPO RL trainer, PvM scenarios, world router, OpenRS2 region loader, & RL/Copilot eval harness
-        ├── decoders/     Clean-room JS5, SQLCache, Archive 2/3/5/7, and Archive 12 CS2 decompiler
+        ├── decoders/     Clean-room JS5, SQLCache, Archive 2 (13 config groups incl. Underlay/Overlay/Area/Quests), Archive 3/5/7, and Archive 12 CS2 decompiler
         ├── tools/        Read-only Dink/WikiSync telemetry bridges, live parity bridge, Copilot MCP, & osrs_lua_sdk (65 events, 39 triggers)
         ├── spec/         Sanitized machine-readable specs (collision flags, Lua registry, RuneTek 7 UBOs/functors, CS2, wire)
         └── twin/         Unified offline CLI (freerunescape-twin), Colab multi-core sweep (colab_sweep.py), 2D Canvas + Policy Telemetry Viewer (viewer.py), & REWARD-SCHEMA.json
@@ -42,7 +43,14 @@ cmake -S . -B build-cmake && cmake --build build-cmake && ctest --test-dir build
 | `./twin/freerunescape-twin sweep [--workers N] [--scenarios N] [--ticks N] [--vec-envs N] [--sqlite PATH] [--out-dir DIR] [--emit-notebook PATH] [--seed N] [--json]` | Runs a multi-core `ProcessPoolExecutor` scenario sweep across PvM combat, 16.16 DDA safespot discovery & navigation, and world-graph routing, plus an optional C11 pthreads `OSRSVecEnv` scale burst (`--vec-envs N`); writes deterministic JSONL/CSV and optionally generates a Google Colab `.ipynb` quickstart notebook |
 | `./twin/freerunescape-twin train-rl [--algo ppo\|grpo] [--backend auto\|torch\|numpy\|stdlib] [--envs N] [--updates N] [--horizon N] [--sqlite PATH] [--region 50_50] [--save-policy PATH] [--render-replay PATH] [--seed N] [--json]` | Trains a real PPO or GRPO RL policy across parallel C11 `OSRSVecEnv` worlds with legal action masking, exports a portable `freerunescape.policy.v1` JSON checkpoint, and optionally renders a 2D HTML5 Canvas trained-policy replay |
 | `./twin/freerunescape-twin replay-policy --policy PATH [--ticks N] [--sqlite PATH] [--region 50_50] [--out PATH] [--seed N] [--json]` | Loads a `freerunescape.policy.v1` checkpoint, executes it deterministically on `OSRSVecEnv`, and emits a self-contained single-file 2D HTML5 Canvas replay with Policy Telemetry Panel (live action probability bars + RL training reward sparkline) |
+| `./twin/freerunescape-twin atlas [--disk-dir DIR] [--cs2-index PATH] [--db PATH] [--mock] [--json]` | Builds and verifies the v0.5 Complete OSRS World & Cache SQLite+FTS5 Atlas (`osrs-twin-v05`) |
 | `./twin/freerunescape-twin validate-verdict <FILE \| ->` | Validates emitted JSON/JSONL verdicts against `twin/REWARD-SCHEMA.json` (`freerunescape.twin.v1`) |
+
+## v0.5 Highlights
+
+- **C11 Spatial Safespot & Component Engine (`include/freerunescape.h`, `src/frs_collision.c`):** Adds `frs_colmap_compute_safespots` (exact OSRS 1×1 barrier & 2×2 corner-trap greedy-chase + 16.16 DDA LoS scanner, including multi-tile internal wall-straddle checks) and `frs_colmap_walkable_components` (directional flood-fill island labeling).
+- **Extended Archive 2 Decoders (`decoders/config_decoder.py`):** Adds 100%-coverage binary decoders & encoders for Group 1 (`UnderlayConfig`), Group 4 (`OverlayConfig`), and Group 35 (`AreaConfig`) — 13 decoded config groups total.
+- **Complete World & Cache Atlas (`atlas/`):** Indexes an entire OpenRS2 disk store (Items, NPCs, Locs, Quests, Varbits, Varps, Enums, Structs, Params, Areas, all DBTables/DBRows, CS2 cross-references, and all Archive 5 map regions across planes `0..3` with real RGB terrain rasters, 32-bit collision flags, C11 safespot heatmaps, and global functional world POIs) into an FTS5-searchable SQLite Atlas (`atlas.sqlite`) served via a zero-CDN `127.0.0.1` interactive Web Atlas HUD, CLI (`python3 -m atlas`), and JSON-RPC 2.0 MCP server (`python3 -m atlas mcp`).
 
 ## v0.4 Highlights
 

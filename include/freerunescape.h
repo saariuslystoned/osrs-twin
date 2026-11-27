@@ -36,7 +36,7 @@ extern "C" {
  * ========================================================================= */
 
 #define FRS_API_VERSION_MAJOR 0u
-#define FRS_API_VERSION_MINOR 4u
+#define FRS_API_VERSION_MINOR 5u
 #define FRS_API_VERSION_PATCH 0u
 
 #define FRS_TICK_MS                 600u
@@ -672,6 +672,36 @@ int32_t              frs_colmap_bfs_path_to_any(const frs_collision_map_t* map,
                                                 int32_t max_nodes,
                                                 int32_t* out_xs, int32_t* out_ys,
                                                 int32_t max_steps);
+
+/*
+ * v0.5 Atlas Spatial Analysis API (X-major layout: index = x * height + y)
+ *
+ * Safespot bitmask per tile written by frs_colmap_compute_safespots:
+ *   bit 0 (0x01): safespot against a 1x1 melee NPC (shoot-over fence/river/pillar)
+ *   bit 1 (0x02): safespot against a 2x2 melee NPC (corner-trap or barrier)
+ *   bit 2 (0x04): immediately adjacent to a low shoot-over barrier/water edge
+ *   bits 3..7:    safespottable enemy target count clamped to 0..31
+ */
+#define FRS_SAFESPOT_NONE        ((uint8_t)0x00u)
+#define FRS_SAFESPOT_1X1         ((uint8_t)(1u << 0))
+#define FRS_SAFESPOT_2X2         ((uint8_t)(1u << 1))
+#define FRS_SAFESPOT_BARRIER     ((uint8_t)(1u << 2))
+#define FRS_SAFESPOT_SCORE_SHIFT 3u
+
+frs_status_t         frs_colmap_compute_safespots(const frs_collision_map_t* map,
+                                                  int32_t max_range,
+                                                  uint8_t* out_mask,
+                                                  uint32_t* out_1x1_count,
+                                                  uint32_t* out_2x2_count);
+
+/*
+ * Labels player-walkable connected components using exact directional step checks.
+ * Blocked tiles receive -1; walkable tiles receive component IDs 0..(comp_count - 1)
+ * in X-major order (index = x * height + y).
+ */
+frs_status_t         frs_colmap_walkable_components(const frs_collision_map_t* map,
+                                                    int32_t* out_comp_ids,
+                                                    uint32_t* out_comp_count);
 
 /* =========================================================================
  * Combat Formulas & Deterministic PRNG API

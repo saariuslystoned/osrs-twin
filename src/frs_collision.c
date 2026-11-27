@@ -827,3 +827,346 @@ int32_t frs_colmap_bfs_path(const frs_collision_map_t* map,
       map, start_x, start_y, &goal_x, &goal_y, 1u,
       is_npc, allow_partial, max_nodes, out_xs, out_ys, max_steps);
 }
+
+/* =========================================================================
+ * v0.5 Atlas Spatial Analysis: C11 Safespot Scanner & Walkable Components
+ * ========================================================================= */
+
+static int npc_footprint_valid(const frs_collision_map_t* map, int32_t nx, int32_t ny, int32_t sz) {
+  for (int32_t ox = 0; ox < sz; ++ox) {
+    for (int32_t oy = 0; oy < sz; ++oy) {
+      if (!frs_colmap_in_bounds(map, nx + ox, ny + oy)) {
+        return 0;
+      }
+      if ((colmap_read_unchecked(map, nx + ox, ny + oy) & FRS_COL_NPC_SQ_BLOCKED) != 0u) {
+        return 0;
+      }
+      /* Multi-tile NPCs cannot straddle internal walls or corner pillars */
+      if (ox + 1 < sz && !colmap_can_step_impl(map, nx + ox, ny + oy, 1, 0, 1)) {
+        return 0;
+      }
+      if (oy + 1 < sz && !colmap_can_step_impl(map, nx + ox, ny + oy, 0, 1, 1)) {
+        return 0;
+      }
+      if (ox + 1 < sz && oy + 1 < sz && !colmap_can_step_impl(map, nx + ox, ny + oy, 1, 1, 1)) {
+        return 0;
+      }
+    }
+  }
+  return 1;
+}
+
+static int npc_can_step_footprint(const frs_collision_map_t* map, int32_t nx, int32_t ny,
+                                  int32_t sz, int32_t dx, int32_t dy) {
+  if (dx == 0 && dy == 0) {
+    return 1;
+  }
+  for (int32_t ox = 0; ox < sz; ++ox) {
+    for (int32_t oy = 0; oy < sz; ++oy) {
+      if (!colmap_can_step_impl(map, nx + ox, ny + oy, dx, dy, 1)) {
+        return 0;
+      }
+    }
+  }
+  return 1;
+}
+
+static int npc_is_melee_adjacent(const frs_collision_map_t* map, int32_t nx, int32_t ny,
+                                 int32_t sz, int32_t px, int32_t py) {
+  /* An sxs NPC occupying [nx..nx+sz-1] x [ny..ny+sz-1] can melee a player at (px, py)
+   * iff (px, py) is cardinally adjacent to an edge tile of the footprint without an edge wall. */
+  if (px >= nx && px < nx + sz) {
+    if (py == ny - 1) {
+      return colmap_can_step_impl(map, px, ny, 0, -1, 1);
+    }
+    if (py == ny + sz) {
+      return colmap_can_step_impl(map, px, ny + sz - 1, 0, 1, 1);
+    }
+  }
+  if (py >= ny && py < ny + sz) {
+    if (px == nx - 1) {
+      return colmap_can_step_impl(map, nx, py, -1, 0, 1);
+    }
+    if (px == nx + sz) {
+      return colmap_can_step_impl(map, nx + sz - 1, py, 1, 0, 1);
+    }
+  }
+  return 0;
+}
+
+static int npc_greedy_chase_blocked(const frs_collision_map_t* map, int32_t nx, int32_t ny,
+                                    int32_t sz, int32_t px, int32_t py) {
+  /* Overlap or melee-adjacent without wall -> not safespotted */
+  if (px >= nx && px < nx + sz && py >= ny && py < ny + sz) {
+    return 0;
+  }
+  if (npc_is_melee_adjacent(map, nx, ny, sz, px, py)) {
+    return 0;
+  }
+
+  /* Exact OSRS greedy NPC chase direction from SW anchor (nx, ny) toward (px, py):
+   * try diagonal (dx, dy) if both nonzero, else X-only (dx, 0), else Y-only (0, dy). */
+  int32_t dx = 0;
+  int32_t dy = 0;
+  if (px < nx) {
+    dx = -1;
+  } else if (px >= nx + sz) {
+    dx = 1;
+  }
+  if (py < ny) {
+    dy = -1;
+  } else if (py >= ny + sz) {
+    dy = 1;
+  }
+
+  if (dx != 0 && dy != 0) {
+    if (npc_can_step_footprint(map, nx, ny, sz, dx, dy)) {
+      return 0;
+    }
+  }
+  if (dx != 0) {
+    if (npc_can_step_footprint(map, nx, ny, sz, dx, 0)) {
+      return 0;
+    }
+  }
+  if (dy != 0) {
+    if (npc_can_step_footprint(map, nx, ny, sz, 0, dy)) {
+      return 0;
+    }
+  }
+  return 1;
+}
+
+frs_status_t frs_colmap_compute_safespots(const frs_collision_map_t* map,
+                                          int32_t max_range,
+                                          uint8_t* out_mask,
+                                          uint32_t* out_1x1_count,
+                                          uint32_t* out_2x2_count) {
+  if (map == NULL || map->flags == NULL || out_mask == NULL) {
+    return FRS_ERR_INVALID_ARG;
+  }
+  if (max_range < 1) {
+    max_range = 1;
+  } else if (max_range > 10) {
+    max_range = 10;
+  }
+
+  const int32_t w = (int32_t)map->width;
+  const int32_t h = (int32_t)map->height;
+  const size_t total = (size_t)w * (size_t)h;
+  memset(out_mask, 0, total);
+
+  /* Precompute 1x1 and 2x2 valid NPC anchors for fast inner loops */
+  uint8_t stack_valid1[4096];
+  uint8_t stack_valid2[4096];
+  uint8_t* valid1 = stack_valid1;
+  uint8_t* valid2 = stack_valid2;
+  int heap_alloc = 0;
+  if (total > 4096u) {
+    valid1 = (uint8_t*)malloc(total);
+    valid2 = (uint8_t*)malloc(total);
+    if (valid1 == NULL || valid2 == NULL) {
+      free(valid1);
+      free(valid2);
+      return FRS_ERR_NO_MEMORY;
+    }
+    heap_alloc = 1;
+  }
+
+  for (int32_t x = 0; x < w; ++x) {
+    for (int32_t y = 0; y < h; ++y) {
+      size_t idx = (size_t)x * (size_t)h + (size_t)y;
+      valid1[idx] = (uint8_t)(((colmap_read_unchecked(map, x, y) & FRS_COL_NPC_SQ_BLOCKED) == 0u) ? 1u : 0u);
+      valid2[idx] = (uint8_t)(npc_footprint_valid(map, x, y, 2) ? 1u : 0u);
+    }
+  }
+
+  uint32_t count_1x1 = 0u;
+  uint32_t count_2x2 = 0u;
+
+  for (int32_t px = 0; px < w; ++px) {
+    for (int32_t py = 0; py < h; ++py) {
+      frs_collision_flag_t pf = colmap_read_unchecked(map, px, py);
+      if ((pf & FRS_COL_SQ_BLOCKED) != 0u) {
+        continue;
+      }
+
+      /* Check if immediately adjacent to a low shoot-over barrier (fence / water / non-vis object) */
+      int has_barrier = 0;
+      static const int32_t card_dx[4] = {-1, 1, 0, 0};
+      static const int32_t card_dy[4] = {0, 0, -1, 1};
+      static const frs_collision_flag_t card_w[4] = {FRS_COL_W_W, FRS_COL_W_E, FRS_COL_W_S, FRS_COL_W_N};
+      static const frs_collision_flag_t card_v[4] = {FRS_COL_V_W, FRS_COL_V_E, FRS_COL_V_S, FRS_COL_V_N};
+      for (int d = 0; d < 4; ++d) {
+        if ((pf & card_w[d]) != 0u && (pf & card_v[d]) == 0u) {
+          has_barrier = 1;
+          break;
+        }
+        int32_t ax = px + card_dx[d];
+        int32_t ay = py + card_dy[d];
+        if (frs_colmap_in_bounds(map, ax, ay)) {
+          frs_collision_flag_t af = colmap_read_unchecked(map, ax, ay);
+          if ((af & FRS_COL_SQ_BLOCKED) != 0u && (af & FRS_COL_VIS_LOC) == 0u) {
+            has_barrier = 1;
+            break;
+          }
+        }
+      }
+
+      int32_t x_lo = (px - max_range > 0) ? (px - max_range) : 0;
+      int32_t x_hi = (px + max_range < w - 1) ? (px + max_range) : (w - 1);
+      int32_t y_lo = (py - max_range > 0) ? (py - max_range) : 0;
+      int32_t y_hi = (py + max_range < h - 1) ? (py + max_range) : (h - 1);
+
+      int safe1 = 0;
+      int safe2 = 0;
+      uint32_t score = 0u;
+
+      for (int32_t nx = x_lo; nx <= x_hi; ++nx) {
+        for (int32_t ny = y_lo; ny <= y_hi; ++ny) {
+          if (nx == px && ny == py) {
+            continue;
+          }
+          size_t nidx = (size_t)nx * (size_t)h + (size_t)ny;
+
+          /* 1x1 melee NPC safespot check */
+          if (valid1[nidx] != 0u) {
+            if (npc_greedy_chase_blocked(map, nx, ny, 1, px, py)) {
+              if (frs_colmap_line_of_sight(map, px, py, nx, ny, 0) != 0) {
+                safe1 = 1;
+                if (score < 31u) {
+                  score++;
+                }
+              }
+            }
+          }
+
+          /* 2x2 large melee NPC safespot check (corner-trapping & barriers) */
+          if (valid2[nidx] != 0u) {
+            int32_t cx = (px < nx) ? nx : ((px > nx + 1) ? (nx + 1) : px);
+            int32_t cy = (py < ny) ? ny : ((py > ny + 1) ? (ny + 1) : py);
+            int32_t ddx = (cx >= px) ? (cx - px) : (px - cx);
+            int32_t ddy = (cy >= py) ? (cy - py) : (py - cy);
+            int32_t cheb = (ddx > ddy) ? ddx : ddy;
+            if (cheb >= 1 && cheb <= max_range) {
+              if (npc_greedy_chase_blocked(map, nx, ny, 2, px, py)) {
+                if (frs_colmap_line_of_sight(map, px, py, cx, cy, 0) != 0) {
+                  safe2 = 1;
+                  if (score < 31u) {
+                    score++;
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+
+      uint8_t mask = FRS_SAFESPOT_NONE;
+      if (safe1) {
+        mask |= FRS_SAFESPOT_1X1;
+        count_1x1++;
+      }
+      if (safe2) {
+        mask |= FRS_SAFESPOT_2X2;
+        count_2x2++;
+      }
+      if (has_barrier && (safe1 || safe2)) {
+        mask |= FRS_SAFESPOT_BARRIER;
+      }
+      mask |= (uint8_t)((score & 0x1Fu) << FRS_SAFESPOT_SCORE_SHIFT);
+      out_mask[(size_t)px * (size_t)h + (size_t)py] = mask;
+    }
+  }
+
+  if (heap_alloc) {
+    free(valid1);
+    free(valid2);
+  }
+  if (out_1x1_count != NULL) {
+    *out_1x1_count = count_1x1;
+  }
+  if (out_2x2_count != NULL) {
+    *out_2x2_count = count_2x2;
+  }
+  return FRS_OK;
+}
+
+frs_status_t frs_colmap_walkable_components(const frs_collision_map_t* map,
+                                            int32_t* out_comp_ids,
+                                            uint32_t* out_comp_count) {
+  if (map == NULL || map->flags == NULL || out_comp_ids == NULL) {
+    return FRS_ERR_INVALID_ARG;
+  }
+  const int32_t w = (int32_t)map->width;
+  const int32_t h = (int32_t)map->height;
+  const size_t total = (size_t)w * (size_t)h;
+
+  for (size_t i = 0u; i < total; ++i) {
+    out_comp_ids[i] = -1;
+  }
+
+  int32_t stack_q[4096];
+  int32_t* queue = stack_q;
+  int heap_alloc = 0;
+  if (total > 4096u) {
+    queue = (int32_t*)malloc(total * sizeof(int32_t));
+    if (queue == NULL) {
+      return FRS_ERR_NO_MEMORY;
+    }
+    heap_alloc = 1;
+  }
+
+  static const int32_t dirs[4][2] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+  uint32_t comp_count = 0u;
+
+  for (int32_t x = 0; x < w; ++x) {
+    for (int32_t y = 0; y < h; ++y) {
+      int32_t start_idx = x * h + y;
+      if (out_comp_ids[start_idx] >= 0) {
+        continue;
+      }
+      if ((colmap_read_unchecked(map, x, y) & FRS_COL_SQ_BLOCKED) != 0u) {
+        continue;
+      }
+      int32_t cid = (int32_t)comp_count;
+      comp_count++;
+      out_comp_ids[start_idx] = cid;
+      int32_t q_head = 0;
+      int32_t q_tail = 0;
+      queue[q_tail++] = start_idx;
+
+      while (q_head < q_tail) {
+        int32_t cur = queue[q_head++];
+        int32_t cx = cur / h;
+        int32_t cy = cur % h;
+        for (int d = 0; d < 4; ++d) {
+          int32_t dx = dirs[d][0];
+          int32_t dy = dirs[d][1];
+          int32_t nx = cx + dx;
+          int32_t ny = cy + dy;
+          if (!frs_colmap_in_bounds(map, nx, ny)) {
+            continue;
+          }
+          int32_t nidx = nx * h + ny;
+          if (out_comp_ids[nidx] >= 0) {
+            continue;
+          }
+          if (!colmap_can_step_impl(map, cx, cy, dx, dy, 0)) {
+            continue;
+          }
+          out_comp_ids[nidx] = cid;
+          queue[q_tail++] = nidx;
+        }
+      }
+    }
+  }
+
+  if (heap_alloc) {
+    free(queue);
+  }
+  if (out_comp_count != NULL) {
+    *out_comp_count = comp_count;
+  }
+  return FRS_OK;
+}
