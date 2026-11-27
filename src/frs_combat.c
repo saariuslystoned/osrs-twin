@@ -135,3 +135,133 @@ int64_t frs_ge_tax_gp(int64_t unit_price_gp) {
   }
   return tax;
 }
+
+/* =========================================================================
+ * v0.3 PvM Combat Triangle: Ranged, Magic, Protection Prayers & Eating
+ * ========================================================================= */
+
+int32_t frs_combat_ranged_max_hit(int32_t effective_ranged, int32_t ranged_strength_bonus,
+                                  double gear_mult) {
+  int64_t num  = (int64_t)effective_ranged * ((int64_t)ranged_strength_bonus + 64LL) + 320LL;
+  int64_t base = (num >= 0LL) ? (num / 640LL) : -(((-num) + 639LL) / 640LL);
+  double  val  = floor((double)base * gear_mult);
+  if (isnan(val) || val <= 0.0) {
+    return 0;
+  }
+  return (int32_t)val;
+}
+
+int32_t frs_combat_ranged_attack_roll(int32_t effective_ranged, int32_t ranged_attack_bonus,
+                                      double gear_mult) {
+  double raw = (double)effective_ranged * (double)((int64_t)ranged_attack_bonus + 64LL) * gear_mult;
+  double val = floor(raw);
+  if (isnan(val) || val <= 0.0) {
+    return 0;
+  }
+  return (int32_t)val;
+}
+
+int32_t frs_combat_magic_max_hit(int32_t base_max_hit, double magic_dmg_mult) {
+  if (base_max_hit <= 0 || isnan(magic_dmg_mult) || magic_dmg_mult <= 0.0) {
+    return 0;
+  }
+  double val = floor((double)base_max_hit * magic_dmg_mult);
+  if (isnan(val) || val <= 0.0) {
+    return 0;
+  }
+  return (int32_t)val;
+}
+
+int32_t frs_combat_magic_attack_roll(int32_t effective_magic, int32_t magic_attack_bonus,
+                                     double gear_mult) {
+  double raw = (double)effective_magic * (double)((int64_t)magic_attack_bonus + 64LL) * gear_mult;
+  double val = floor(raw);
+  if (isnan(val) || val <= 0.0) {
+    return 0;
+  }
+  return (int32_t)val;
+}
+
+int32_t frs_combat_npc_magic_defence_roll(int32_t npc_magic_lvl, int32_t npc_magic_def_bonus) {
+  int64_t val = ((int64_t)npc_magic_lvl + 9LL) * ((int64_t)npc_magic_def_bonus + 64LL);
+  if (val <= 0LL) {
+    return 0;
+  }
+  return (int32_t)val;
+}
+
+int32_t frs_combat_projectile_delay_ticks(frs_attack_type_t atk_type, int32_t chebyshev_dist) {
+  int32_t dist = (chebyshev_dist > 0) ? chebyshev_dist : 0;
+  switch (atk_type) {
+    case FRS_ATK_MELEE:
+      return 1;
+    case FRS_ATK_RANGED:
+      return 1 + (3 + dist) / 6;
+    case FRS_ATK_MAGIC:
+      return 1 + (1 + dist) / 3;
+    default:
+      return 1;
+  }
+}
+
+int32_t frs_combat_apply_prayer_damage(int32_t raw_damage, frs_attack_type_t incoming_type,
+                                       frs_prayer_flags_t active_prayers, int is_pvp) {
+  if (raw_damage <= 0) {
+    return 0;
+  }
+  int is_protected = 0;
+  switch (incoming_type) {
+    case FRS_ATK_MELEE:
+      is_protected = (active_prayers & FRS_PRAY_PROTECT_MELEE) != 0u;
+      break;
+    case FRS_ATK_RANGED:
+      is_protected = (active_prayers & FRS_PRAY_PROTECT_MISSILES) != 0u;
+      break;
+    case FRS_ATK_MAGIC:
+      is_protected = (active_prayers & FRS_PRAY_PROTECT_MAGIC) != 0u;
+      break;
+    default:
+      is_protected = 0;
+      break;
+  }
+  if (is_protected) {
+    return is_pvp ? (int32_t)(((int64_t)raw_damage * 6LL) / 10LL) : 0;
+  }
+  return raw_damage;
+}
+
+double frs_combat_prayer_drain_per_tick(frs_prayer_flags_t active_prayers, int32_t prayer_bonus) {
+  int32_t drain_effect = 0;
+  if ((active_prayers & FRS_PRAY_PROTECT_MELEE) != 0u)    drain_effect += 12;
+  if ((active_prayers & FRS_PRAY_PROTECT_MISSILES) != 0u) drain_effect += 12;
+  if ((active_prayers & FRS_PRAY_PROTECT_MAGIC) != 0u)    drain_effect += 12;
+  if ((active_prayers & FRS_PRAY_EAGLE_EYE) != 0u)        drain_effect += 12;
+  if ((active_prayers & FRS_PRAY_MYSTIC_MIGHT) != 0u)     drain_effect += 12;
+  if ((active_prayers & FRS_PRAY_PIETY) != 0u)            drain_effect += 24;
+  if ((active_prayers & FRS_PRAY_RIGOUR) != 0u)           drain_effect += 24;
+  if ((active_prayers & FRS_PRAY_AUGURY) != 0u)           drain_effect += 24;
+  if (drain_effect == 0) {
+    return 0.0;
+  }
+  int32_t bonus      = (prayer_bonus > 0) ? prayer_bonus : 0;
+  double  resistance = 60.0 + 2.0 * (double)bonus;
+  return (double)drain_effect / resistance;
+}
+
+frs_status_t frs_combat_eat_food(int32_t current_hp, int32_t max_hp,
+                                 const frs_food_spec_t* food,
+                                 int32_t* out_new_hp, int32_t* out_attack_delay_delta) {
+  if (food == NULL || out_new_hp == NULL || out_attack_delay_delta == NULL || max_hp <= 0) {
+    return FRS_ERR_INVALID_ARG;
+  }
+  int32_t cap  = food->allow_overheal ? (max_hp + (max_hp / 10) + 3) : max_hp;
+  int32_t heal = (food->heal_hp > 0) ? food->heal_hp : 0;
+  if (current_hp > cap) {
+    *out_new_hp = current_hp;
+  } else {
+    int64_t sum = (int64_t)current_hp + (int64_t)heal;
+    *out_new_hp = (sum > (int64_t)cap) ? cap : (int32_t)sum;
+  }
+  *out_attack_delay_delta = food->eat_delay_ticks;
+  return FRS_OK;
+}

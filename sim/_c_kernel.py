@@ -152,6 +152,48 @@ class FrsCs2VmLimits(ctypes.Structure):
     ]
 
 
+class FrsFoodSpec(ctypes.Structure):
+    _fields_ = [
+        ("heal_hp", ctypes.c_int32),
+        ("eat_delay_ticks", ctypes.c_int32),
+        ("is_karambwan", ctypes.c_int),
+        ("allow_overheal", ctypes.c_int),
+    ]
+
+
+class FrsSpellSpec(ctypes.Structure):
+    _fields_ = [
+        ("base_max_hit", ctypes.c_int32),
+        ("attack_speed_ticks", ctypes.c_int32),
+        ("range_tiles", ctypes.c_int32),
+        ("magic_dmg_mult", ctypes.c_double),
+    ]
+
+
+class FrsPortalEdge(ctypes.Structure):
+    _fields_ = [
+        ("edge_id", ctypes.c_uint32),
+        ("src", FrsCoord),
+        ("dst", FrsCoord),
+        ("type", ctypes.c_int),
+        ("tick_cost", ctypes.c_uint32),
+        ("req_agility_lvl", ctypes.c_uint32),
+        ("req_magic_lvl", ctypes.c_uint32),
+        ("req_varbit_id", ctypes.c_uint32),
+        ("req_varbit_min", ctypes.c_uint32),
+    ]
+
+
+def _bind_optional(lib: ctypes.CDLL, name: str, argtypes: list, restype: object) -> bool:
+    try:
+        fn = getattr(lib, name)
+    except AttributeError:
+        return False
+    fn.argtypes = argtypes
+    fn.restype = restype
+    return True
+
+
 def _configure_prototypes(lib: ctypes.CDLL) -> None:
     c_vp = ctypes.c_void_p
     c_u32 = ctypes.c_uint32
@@ -266,6 +308,54 @@ def _configure_prototypes(lib: ctypes.CDLL) -> None:
         ctypes.POINTER(c_dbl), ctypes.POINTER(c_dbl),
     ]
     lib.frs_combat_xp_for_hit.restype = None
+
+    # v0.3 PvM Combat Triangle API (tolerates older .frslib gracefully)
+    _bind_optional(lib, "frs_combat_ranged_max_hit", [c_i32, c_i32, c_dbl], c_i32)
+    _bind_optional(lib, "frs_combat_ranged_attack_roll", [c_i32, c_i32, c_dbl], c_i32)
+    _bind_optional(lib, "frs_combat_magic_max_hit", [c_i32, c_dbl], c_i32)
+    _bind_optional(lib, "frs_combat_magic_attack_roll", [c_i32, c_i32, c_dbl], c_i32)
+    _bind_optional(lib, "frs_combat_npc_magic_defence_roll", [c_i32, c_i32], c_i32)
+    _bind_optional(lib, "frs_combat_projectile_delay_ticks", [c_int, c_i32], c_i32)
+    _bind_optional(lib, "frs_combat_apply_prayer_damage", [c_i32, c_int, c_u32, c_int], c_i32)
+    _bind_optional(lib, "frs_combat_prayer_drain_per_tick", [c_u32, c_i32], c_dbl)
+    _bind_optional(
+        lib,
+        "frs_combat_eat_food",
+        [c_i32, c_i32, ctypes.POINTER(FrsFoodSpec), ctypes.POINTER(c_i32), ctypes.POINTER(c_i32)],
+        c_int,
+    )
+
+    # v0.3 Multi-Region World Graph Router API (tolerates sibling not yet compiled)
+    _bind_optional(lib, "frs_wgraph_create", [c_u32], c_vp)
+    _bind_optional(lib, "frs_wgraph_destroy", [c_vp], None)
+    _bind_optional(lib, "frs_wgraph_add_portal", [c_vp, ctypes.POINTER(FrsPortalEdge)], c_int)
+    _bind_optional(lib, "frs_wgraph_portal_count", [c_vp], c_u32)
+    _bind_optional(
+        lib,
+        "frs_wgraph_portal_allowed",
+        [ctypes.POINTER(FrsPortalEdge), c_u32, c_u32, c_vp],
+        c_int,
+    )
+    _bind_optional(
+        lib,
+        "frs_wgraph_find_route",
+        [
+            c_vp,
+            c_vp,
+            c_i32,
+            c_i32,
+            FrsCoord,
+            FrsCoord,
+            c_u32,
+            c_u32,
+            c_int,
+            c_vp,
+            ctypes.POINTER(FrsCoord),
+            c_i32,
+            ctypes.POINTER(c_u32),
+        ],
+        c_i32,
+    )
 
     # VarStore API
     lib.frs_varstore_create.argtypes = [c_u32, c_u32]
@@ -728,6 +818,101 @@ class CWorld:
         return events
 
 
+def _to_frs_coord(coord: FrsCoord | Tuple[int, int] | Tuple[int, int, int]) -> FrsCoord:
+    if isinstance(coord, FrsCoord):
+        return coord
+    if len(coord) == 2:
+        return FrsCoord(int(coord[0]), int(coord[1]), 0)
+    return FrsCoord(int(coord[0]), int(coord[1]), int(coord[2]))
+
+
+class CWorldGraph:
+    """Managed wrapper around C11 ``frs_world_graph_t*`` multi-region router."""
+
+    def __init__(self, lib: ctypes.CDLL, max_edges: int = 256) -> None:
+        self._lib = lib
+        if not hasattr(lib, "frs_wgraph_create"):
+            raise AttributeError("frs_wgraph_create is not exported by loaded C11 library")
+        ptr = lib.frs_wgraph_create(int(max_edges))
+        if not ptr:
+            raise MemoryError(f"frs_wgraph_create({max_edges}) failed")
+        self._ptr = ptr
+
+    def close(self) -> None:
+        if getattr(self, "_ptr", None):
+            self._lib.frs_wgraph_destroy(self._ptr)
+            self._ptr = None
+
+    def __del__(self) -> None:
+        self.close()
+
+    def __enter__(self) -> "CWorldGraph":
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def add_portal(self, edge: FrsPortalEdge) -> int:
+        return int(self._lib.frs_wgraph_add_portal(self._ptr, ctypes.byref(edge)))
+
+    def portal_count(self) -> int:
+        return int(self._lib.frs_wgraph_portal_count(self._ptr))
+
+    def portal_allowed(
+        self,
+        edge: FrsPortalEdge,
+        agility_lvl: int = 1,
+        magic_lvl: int = 1,
+        varstore: Optional[CVarStore] = None,
+    ) -> bool:
+        vs_ptr = varstore._ptr if varstore is not None else None
+        return bool(
+            self._lib.frs_wgraph_portal_allowed(
+                ctypes.byref(edge), int(agility_lvl), int(magic_lvl), vs_ptr
+            )
+        )
+
+    def find_route(
+        self,
+        start: FrsCoord | Tuple[int, int] | Tuple[int, int, int],
+        goal: FrsCoord | Tuple[int, int] | Tuple[int, int, int],
+        *,
+        colmap: Optional[CCollisionMap] = None,
+        origin_x: int = 0,
+        origin_y: int = 0,
+        agility_lvl: int = 1,
+        magic_lvl: int = 1,
+        running: bool = True,
+        varstore: Optional[CVarStore] = None,
+        max_waypoints: int = 256,
+    ) -> Tuple[List[Tuple[int, int, int]], int]:
+        out_wp = (FrsCoord * max_waypoints)()
+        out_ticks = ctypes.c_uint32(0)
+        cm_ptr = colmap._ptr if colmap is not None else None
+        vs_ptr = varstore._ptr if varstore is not None else None
+        n = int(
+            self._lib.frs_wgraph_find_route(
+                self._ptr,
+                cm_ptr,
+                int(origin_x),
+                int(origin_y),
+                _to_frs_coord(start),
+                _to_frs_coord(goal),
+                int(agility_lvl),
+                int(magic_lvl),
+                int(bool(running)),
+                vs_ptr,
+                out_wp,
+                int(max_waypoints),
+                ctypes.byref(out_ticks),
+            )
+        )
+        if n <= 0:
+            return [], 0
+        waypoints = [(int(out_wp[i].x), int(out_wp[i].y), int(out_wp[i].plane)) for i in range(n)]
+        return waypoints, int(out_ticks.value)
+
+
 class CKernel:
     """High-level entry point to the compiled ``libfreerunescape.frslib`` C11 kernel."""
 
@@ -780,6 +965,99 @@ class CKernel:
         )
         return (float(atk.value), float(str_.value), float(dfn.value), float(hp.value))
 
+    def has_pvm_combat(self) -> bool:
+        return hasattr(self.lib, "frs_combat_ranged_max_hit") and hasattr(
+            self.lib, "frs_combat_eat_food"
+        )
+
+    def has_world_graph(self) -> bool:
+        return hasattr(self.lib, "frs_wgraph_create") and hasattr(
+            self.lib, "frs_wgraph_find_route"
+        )
+
+    def combat_ranged_max_hit(
+        self, effective_ranged: int, ranged_strength_bonus: int, gear_mult: float = 1.0
+    ) -> int:
+        return int(
+            self.lib.frs_combat_ranged_max_hit(
+                int(effective_ranged), int(ranged_strength_bonus), float(gear_mult)
+            )
+        )
+
+    def combat_ranged_attack_roll(
+        self, effective_ranged: int, ranged_attack_bonus: int, gear_mult: float = 1.0
+    ) -> int:
+        return int(
+            self.lib.frs_combat_ranged_attack_roll(
+                int(effective_ranged), int(ranged_attack_bonus), float(gear_mult)
+            )
+        )
+
+    def combat_magic_max_hit(self, base_max_hit: int, magic_dmg_mult: float = 1.0) -> int:
+        return int(self.lib.frs_combat_magic_max_hit(int(base_max_hit), float(magic_dmg_mult)))
+
+    def combat_magic_attack_roll(
+        self, effective_magic: int, magic_attack_bonus: int, gear_mult: float = 1.0
+    ) -> int:
+        return int(
+            self.lib.frs_combat_magic_attack_roll(
+                int(effective_magic), int(magic_attack_bonus), float(gear_mult)
+            )
+        )
+
+    def combat_npc_magic_defence_roll(self, npc_magic_lvl: int, npc_magic_def_bonus: int) -> int:
+        return int(
+            self.lib.frs_combat_npc_magic_defence_roll(
+                int(npc_magic_lvl), int(npc_magic_def_bonus)
+            )
+        )
+
+    def combat_projectile_delay_ticks(self, atk_type: int, chebyshev_dist: int) -> int:
+        return int(
+            self.lib.frs_combat_projectile_delay_ticks(int(atk_type), int(chebyshev_dist))
+        )
+
+    def combat_apply_prayer_damage(
+        self,
+        raw_damage: int,
+        incoming_type: int,
+        active_prayers: int,
+        is_pvp: bool = False,
+    ) -> int:
+        return int(
+            self.lib.frs_combat_apply_prayer_damage(
+                int(raw_damage),
+                int(incoming_type),
+                int(active_prayers) & 0xFFFFFFFF,
+                int(bool(is_pvp)),
+            )
+        )
+
+    def combat_prayer_drain_per_tick(self, active_prayers: int, prayer_bonus: int = 0) -> float:
+        return float(
+            self.lib.frs_combat_prayer_drain_per_tick(
+                int(active_prayers) & 0xFFFFFFFF, int(prayer_bonus)
+            )
+        )
+
+    def combat_eat_food(
+        self, current_hp: int, max_hp: int, food: FrsFoodSpec
+    ) -> Tuple[int, int]:
+        out_hp = ctypes.c_int32(0)
+        out_delay = ctypes.c_int32(0)
+        rc = int(
+            self.lib.frs_combat_eat_food(
+                int(current_hp),
+                int(max_hp),
+                ctypes.byref(food),
+                ctypes.byref(out_hp),
+                ctypes.byref(out_delay),
+            )
+        )
+        if rc != 0:
+            raise ValueError(f"frs_combat_eat_food failed with status {rc}")
+        return int(out_hp.value), int(out_delay.value)
+
     def colmap(self, width: int, height: int) -> CCollisionMap:
         return CCollisionMap(self.lib, width, height)
 
@@ -788,6 +1066,9 @@ class CKernel:
 
     def world(self, cfg: Optional[FrsTwinConfig] = None) -> CWorld:
         return CWorld(self.lib, cfg=cfg)
+
+    def world_graph(self, max_edges: int = 256) -> CWorldGraph:
+        return CWorldGraph(self.lib, max_edges=max_edges)
 
 
 _CACHED_KERNEL: Optional[CKernel] = None

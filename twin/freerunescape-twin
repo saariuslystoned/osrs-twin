@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-freerunescape-twin — Unified Clean-Room Digital Twin CLI (v0.1)
+freerunescape-twin — Unified Clean-Room Digital Twin CLI (v0.3)
 
 Copyright 2026 FreeRuneScape Contributors
 SPDX-License-Identifier: Apache-2.0
@@ -72,6 +72,8 @@ VALID_DOMAINS = {
     "eval-rl",
     "parity-live",
     "render-viewer",
+    "pvm-eval",
+    "sweep",
     "collision",
     "combat",
     "decoders",
@@ -85,6 +87,7 @@ VALID_TARGETS = {
     "python-fallback",
     "osrs-twin-v01",
     "osrs-twin-v02",
+    "osrs-twin-v03",
 }
 
 DINK_EVENT_TYPES = {
@@ -2369,6 +2372,56 @@ def run_render_viewer(
 
 
 # =============================================================================
+# Subcommands v0.3: pvm-eval, sweep
+# =============================================================================
+
+
+def run_pvm_eval(*, seed: int = 42) -> Dict[str, Any]:
+    """Run v0.3 PvM Combat Triangle evaluation suite via ``sim.pvm_scenarios``."""
+    from sim.pvm_scenarios import run_pvm_eval_suite
+
+    verdict = run_pvm_eval_suite(seed=seed)
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
+def run_sweep(
+    *,
+    workers: Optional[int] = None,
+    scenarios: int = 24,
+    ticks: int = 120,
+    sqlite_path: Optional[Path] = None,
+    out_dir: Optional[Path] = None,
+    emit_notebook: Optional[Path] = None,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Run multi-core Colab scenario sweep & optional notebook emission via ``twin.colab_sweep``."""
+    from twin.colab_sweep import emit_colab_notebook, run_parallel_sweep
+
+    verdict = run_parallel_sweep(
+        workers=workers,
+        scenarios=scenarios,
+        ticks=ticks,
+        sqlite_path=sqlite_path,
+        out_dir=out_dir,
+        seed=seed,
+    )
+    if emit_notebook is not None:
+        nb_path = emit_colab_notebook(emit_notebook)
+        verdict.setdefault("checks", {})["notebook_emitted"] = nb_path.is_file()
+        verdict.setdefault("metrics", {}).setdefault("artifacts", {})["notebook_path"] = str(nb_path)
+
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
+# =============================================================================
 # Human Formatting & CLI Entrypoint
 # =============================================================================
 
@@ -2485,10 +2538,52 @@ def _print_render_viewer_human(verdict: Dict[str, Any]) -> None:
     )
 
 
+def _print_pvm_eval_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    print(
+        f"freerunescape-twin pvm-eval: {status} "
+        f"(reward={verdict['reward']}, eval_ms={verdict['eval_ms']})"
+    )
+    for k, v in verdict.get("checks", {}).items():
+        if isinstance(v, bool):
+            print(f"  [{'PASS' if v else 'FAIL'}] {k}")
+        elif isinstance(v, dict) and "pass" in v:
+            print(f"  [{'PASS' if v['pass'] else 'FAIL'}] {k}")
+        else:
+            print(f"  {k}: {v}")
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
+def _print_sweep_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict["metrics"]
+    print(
+        f"freerunescape-twin sweep ({m['execution_mode']}, workers={m['workers_used']}): {status} "
+        f"({m['passed_scenarios']}/{m['total_scenarios']} scenarios, {m['total_ticks']:,} ticks, "
+        f"{m['aggregate_ticks_per_sec']:,.1f} ticks/sec, {m['realtime_speedup_x']:,.1f}x realtime, "
+        f"safespots={m['safespots_discovered']}, eval_ms={verdict['eval_ms']})"
+    )
+    for fam, fd in m.get("family_breakdown", {}).items():
+        print(
+            f"  {fam:14s}: {fd['passed']}/{fd['scenarios']} pass, "
+            f"{fd['ticks']:,} ticks, safespots={fd['safespots_discovered']}"
+        )
+    art = m.get("artifacts", {})
+    if art.get("jsonl_path"):
+        print(f"  jsonl         : {art['jsonl_path']}")
+    if art.get("csv_path"):
+        print(f"  csv           : {art['csv_path']}")
+    if art.get("notebook_path"):
+        print(f"  notebook      : {art['notebook_path']}")
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="freerunescape-twin",
-        description="Unified Clean-Room FreeRuneScape Digital Twin CLI (v0.2, offline mock_mode=1)",
+        description="Unified Clean-Room FreeRuneScape Digital Twin CLI (v0.3, offline mock_mode=1)",
     )
     sub = p.add_subparsers(dest="command", required=True)
 
@@ -2544,6 +2639,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_rv.add_argument("--region", default="50_50", help="Region key or label when using --sqlite (default: 50_50)")
     p_rv.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
     p_rv.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_pvm = sub.add_parser("pvm-eval", help="Run v0.3 PvM Combat Triangle evaluation suite")
+    p_pvm.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_pvm.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_sw = sub.add_parser("sweep", help="Run multi-core Colab scenario sweep & notebook generator")
+    p_sw.add_argument("--workers", type=int, default=None, help="Parallel worker count (default: min(cpu_count, 8))")
+    p_sw.add_argument("--scenarios", type=int, default=24, help="Total scenario count (default: 24)")
+    p_sw.add_argument("--ticks", type=int, default=120, help="Ticks per scenario (default: 120)")
+    p_sw.add_argument("--sqlite", type=Path, default=None, help="Optional OpenRS2 SQLite collision cache path")
+    p_sw.add_argument("--out-dir", type=Path, default=None, help="Optional output directory for JSONL + CSV artifacts")
+    p_sw.add_argument(
+        "--emit-notebook",
+        type=Path,
+        default=None,
+        help="Optional output path for Google Colab Quickstart .ipynb notebook",
+    )
+    p_sw.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_sw.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
@@ -2635,6 +2749,30 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(verdict, indent=2))
         else:
             _print_render_viewer_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "pvm-eval":
+        verdict = run_pvm_eval(seed=ns.seed)
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_pvm_eval_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "sweep":
+        verdict = run_sweep(
+            workers=ns.workers,
+            scenarios=max(1, ns.scenarios),
+            ticks=max(1, ns.ticks),
+            sqlite_path=ns.sqlite,
+            out_dir=ns.out_dir,
+            emit_notebook=ns.emit_notebook,
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_sweep_human(verdict)
         return 0 if verdict["pass"] else 1
 
     if ns.command == "validate-verdict":

@@ -32,6 +32,8 @@
         "eval-rl",
         "parity-live",
         "render-viewer",
+        "pvm-eval",
+        "sweep",
         "collision",
         "combat",
         "decoders",
@@ -46,7 +48,8 @@
         "c11-kernel",
         "python-fallback",
         "osrs-twin-v01",
-        "osrs-twin-v02"
+        "osrs-twin-v02",
+        "osrs-twin-v03"
       ]
     },
     "workload": {

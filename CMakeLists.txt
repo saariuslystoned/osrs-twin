@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.18)
-project(freerunescape VERSION 0.1.0 LANGUAGES C CXX)
+project(freerunescape VERSION 0.3.0 LANGUAGES C CXX)
 
 option(FREERUNESCAPE_BUILD_TESTS "Build freerunescape C11/C++17 and Python tests" ON)
 
@@ -8,6 +8,7 @@ add_library(freerunescape STATIC
   src/frs_combat.c
   src/frs_varstore.c
   src/frs_world.c
+  src/frs_world_graph.c
 )
 
 add_library(freerunescape::freerunescape ALIAS freerunescape)

@@ -73,6 +73,26 @@ from .region_loader import (
     load_region_into_tilemap,
     run_region_loader_self_test,
 )
+from . import world_router
+from .world_router import (
+    LANDMARKS,
+    CWorldGraph,
+    FrsPortalEdge,
+    PortalEdge,
+    PortalType,
+    WorldGraph,
+    benchmark_world_routing,
+    build_default_world_graph,
+    c_world_graph_available,
+    portal_allowed,
+    route_world,
+    run_world_router_self_test,
+)
+
+try:
+    from . import pvm_scenarios
+except ImportError:
+    pass
 
 __all__ = [
     "REGION_SIZE",
@@ -140,7 +160,23 @@ __all__ = [
     "run_benchmark",
     "run_c_kernel_benchmark",
     "run_suite",
+    "world_router",
+    "LANDMARKS",
+    "CWorldGraph",
+    "FrsPortalEdge",
+    "PortalEdge",
+    "PortalType",
+    "WorldGraph",
+    "benchmark_world_routing",
+    "build_default_world_graph",
+    "c_world_graph_available",
+    "portal_allowed",
+    "route_world",
+    "run_world_router_self_test",
 ]
+
+if "pvm_scenarios" in globals():
+    __all__.append("pvm_scenarios")
 
 
 def __getattr__(name: str):

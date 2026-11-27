@@ -15,7 +15,8 @@ SRCS := \
 	$(THIS_DIR)/src/frs_collision.c \
 	$(THIS_DIR)/src/frs_combat.c \
 	$(THIS_DIR)/src/frs_varstore.c \
-	$(THIS_DIR)/src/frs_world.c
+	$(THIS_DIR)/src/frs_world.c \
+	$(THIS_DIR)/src/frs_world_graph.c
 
 HDRS := \
 	$(THIS_DIR)/include/freerunescape.h
