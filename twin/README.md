@@ -1,6 +1,6 @@
 # FreeRuneScape Digital Twin CLI (`twin/`)
 
-Unified offline verifier, benchmark runner, HAL layout checker, trace emitter, RL/GRPO + Copilot evaluator, live telemetry parity bridge, and interactive 2D HTML5 Canvas replay viewer (`v0.2`, `schema_version: "freerunescape.twin.v1"`).
+Unified offline verifier, benchmark runner, HAL layout checker, trace emitter, RL/GRPO + Copilot evaluator, live telemetry parity bridge, PvM combat triangle evaluator, multi-core Google Colab sweep runner, and interactive 2D HTML5 Canvas replay viewer (`v0.3`, `schema_version: "freerunescape.twin.v1"`).
 
 - **Zero external dependencies:** Python 3 standard library only (`ctypes` accelerates via `build/libfreerunescape.frslib` when compiled, with graceful fallback).
 - **100% offline (`mock_mode=1` default):** zero network calls, zero live game interaction, zero proprietary assets.
@@ -37,9 +37,18 @@ Unified offline verifier, benchmark runner, HAL layout checker, trace emitter, R
 ./twin/freerunescape-twin render-viewer --ticks 120 --agents 4 --out /tmp/freerunescape-viewer/index.html
 ./twin/freerunescape-twin render-viewer --sqlite /tmp/f2p_collision_cache.sqlite --region 50_50 --out /tmp/freerunescape-viewer/lumbridge.html --json
 
-# 8. Validate any emitted verdict JSON/JSONL against REWARD-SCHEMA.json
+# 8. Evaluate v0.3 PvM Combat Triangle (ranged/magic safespots, 1-tick prayer flick, combo-eat)
+./twin/freerunescape-twin pvm-eval --seed 42
+./twin/freerunescape-twin pvm-eval --seed 42 --json
+
+# 9. Run multi-core Google Colab scenario sweep + emit nbformat v4 Quickstart notebook
+./twin/freerunescape-twin sweep --workers 4 --scenarios 24 --ticks 120 --out-dir /tmp/freerunescape-sweep
+./twin/freerunescape-twin sweep --workers 4 --scenarios 64 --emit-notebook /tmp/freerunescape-colab.ipynb --json
+
+# 10. Validate any emitted verdict JSON/JSONL against REWARD-SCHEMA.json
 ./twin/freerunescape-twin self-test --json | ./twin/freerunescape-twin validate-verdict -
-./twin/freerunescape-twin eval-rl --json | ./twin/freerunescape-twin validate-verdict -
+./twin/freerunescape-twin pvm-eval --json | ./twin/freerunescape-twin validate-verdict -
+./twin/freerunescape-twin sweep --workers 2 --scenarios 12 --json | ./twin/freerunescape-twin validate-verdict -
 ```
 
 ## 7-Pillar `self-test` Coverage
@@ -53,6 +62,11 @@ Unified offline verifier, benchmark runner, HAL layout checker, trace emitter, R
 | 5 | `js5_cs2_decoders` | Clean-room JS5 container / SQLCache / Archive 2,3,5,7 / Archive 12 CS2 decode & symbolic decompile |
 | 6 | `lua_sdk_watchdog` | 65 Lua events, 39 triggers, `Persistence.db` in-memory mock, `1000 ms` execution watchdog |
 | 7 | `trace_emitter_parity` | Dink JSONL, WikiSync JSON, and `freerunescape.observer.v1` JSONL generation + schema & combat XP parity |
+
+## v0.3 Additions
+
+- **`pvm-eval` (`sim/pvm_scenarios.py`):** Evaluates the full PvM Combat Triangle (ranged & magic max-hit/accuracy/projectile delays, PvM vs PvP protection prayers, OSRS prayer drain resistance & 1-tick prayer flicking, Shark + same-tick Karambwan combo-eating & anglerfish overheal) with C11-vs-Python parity checks (`domain: "pvm-eval"`).
+- **`sweep` (`twin/colab_sweep.py`):** Multi-core `ProcessPoolExecutor` scenario sweep runner (with safe sequential fallback) spanning 3 families — PvM Combat Triangle sweeps, systematic 16.16 DDA safespot discovery (`LoS == True`, `LoW == False`, melee chase blocked) & navigation on synthetic or OpenRS2 SQLite regions, and multi-region World-Graph routing across skill/varbit brackets. Writes deterministic `sweep_results.jsonl` + `sweep_summary.csv` and optionally emits a clean nbformat v4 Google Colab Quickstart `.ipynb` notebook (`--emit-notebook`) that builds `libfreerunescape`, runs `self-test`/`bench`/`sweep`, and displays the 2D Canvas viewer inline via `IPython.display.HTML('<iframe srcdoc=...>')`.
 
 ## v0.2 Additions
 

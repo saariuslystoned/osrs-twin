@@ -19,9 +19,9 @@
  * Compile-Time ABI _Static_assert Checks
  * ========================================================================= */
 
-/* Compile-time API version check (v0.2) */
+/* Compile-time API version check (v0.3) */
 _Static_assert(FRS_API_VERSION_MAJOR == 0u, "FRS_API_VERSION_MAJOR must be 0");
-_Static_assert(FRS_API_VERSION_MINOR == 2u, "FRS_API_VERSION_MINOR must be 2");
+_Static_assert(FRS_API_VERSION_MINOR == 3u, "FRS_API_VERSION_MINOR must be 3");
 
 #if defined(__LP64__) || defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__)
 _Static_assert(sizeof(frs_rt7_functor_t) == 0xC0u, "frs_rt7_functor_t size must be 0xC0 (192 B)");
@@ -479,6 +479,232 @@ static void test_colmap_bulk_load(void) {
   frs_colmap_destroy(map);
 }
 
+static void test_pvm_combat_triangle(void) {
+  /* 1. Ranged max hit & attack roll */
+  CHECK(frs_combat_ranged_max_hit(100, 64, 1.0) == 20, "ranged max hit eff=100 str=64");
+  CHECK(frs_combat_ranged_max_hit(100, 64, 1.15) == 23, "ranged max hit with 1.15x gear mult");
+  CHECK(frs_combat_ranged_max_hit(0, -100, 1.0) == 0, "ranged max hit clamped >= 0");
+
+  CHECK(frs_combat_ranged_attack_roll(100, 80, 1.0) == 14400, "ranged attack roll");
+  CHECK(frs_combat_ranged_attack_roll(100, 80, 1.15) == 16560, "ranged attack roll 1.15x");
+  CHECK(frs_combat_ranged_attack_roll(10, -100, 1.0) == 0, "ranged attack roll clamped >= 0");
+
+  /* 2. Magic max hit, attack roll & NPC magic defence roll */
+  CHECK(frs_combat_magic_max_hit(24, 1.0) == 24, "magic max hit base=24");
+  CHECK(frs_combat_magic_max_hit(24, 1.25) == 30, "magic max hit 1.25x dmg mult");
+  CHECK(frs_combat_magic_max_hit(20, 1.15) == 23, "magic max hit 1.15x floor");
+  CHECK(frs_combat_magic_max_hit(-5, 1.0) == 0, "magic max hit clamped >= 0");
+
+  CHECK(frs_combat_magic_attack_roll(80, 50, 1.0) == 9120, "magic attack roll");
+  CHECK(frs_combat_magic_attack_roll(80, 50, 1.20) == 10944, "magic attack roll 1.20x");
+  CHECK(frs_combat_magic_attack_roll(10, -100, 1.0) == 0, "magic attack roll clamped >= 0");
+
+  CHECK(frs_combat_npc_magic_defence_roll(1, 0) == 640, "NPC magic def roll lvl=1 bonus=0");
+  CHECK(frs_combat_npc_magic_defence_roll(100, 50) == 12426, "NPC magic def roll lvl=100 bonus=50");
+  CHECK(frs_combat_npc_magic_defence_roll(1, -100) == 0, "NPC magic def roll clamped >= 0");
+
+  /* 3. Projectile travel delays (melee / ranged / magic) */
+  CHECK(frs_combat_projectile_delay_ticks(FRS_ATK_MELEE, 0) == 1, "melee delay dist=0 -> 1");
+  CHECK(frs_combat_projectile_delay_ticks(FRS_ATK_MELEE, 5) == 1, "melee delay dist=5 -> 1");
+  CHECK(frs_combat_projectile_delay_ticks(FRS_ATK_RANGED, -3) == 1, "ranged delay negative clamped -> 1");
+  CHECK(frs_combat_projectile_delay_ticks(FRS_ATK_RANGED, 0) == 1, "ranged delay dist=0 -> 1");
+  CHECK(frs_combat_projectile_delay_ticks(FRS_ATK_RANGED, 3) == 2, "ranged delay dist=3 -> 2");
+  CHECK(frs_combat_projectile_delay_ticks(FRS_ATK_RANGED, 9) == 3, "ranged delay dist=9 -> 3");
+  CHECK(frs_combat_projectile_delay_ticks(FRS_ATK_MAGIC, 0) == 1, "magic delay dist=0 -> 1");
+  CHECK(frs_combat_projectile_delay_ticks(FRS_ATK_MAGIC, 2) == 2, "magic delay dist=2 -> 2");
+  CHECK(frs_combat_projectile_delay_ticks(FRS_ATK_MAGIC, 5) == 3, "magic delay dist=5 -> 3");
+  CHECK(frs_combat_projectile_delay_ticks(FRS_ATK_MAGIC, 8) == 4, "magic delay dist=8 -> 4");
+
+  /* 4. Protection prayers: PvM (100% block) vs PvP (40% reduction) */
+  CHECK(frs_combat_apply_prayer_damage(30, FRS_ATK_MELEE, FRS_PRAY_PROTECT_MELEE, 0) == 0,
+        "PvM Protect from Melee blocks 100%");
+  CHECK(frs_combat_apply_prayer_damage(30, FRS_ATK_RANGED, FRS_PRAY_PROTECT_MISSILES, 0) == 0,
+        "PvM Protect from Missiles blocks 100%");
+  CHECK(frs_combat_apply_prayer_damage(30, FRS_ATK_MAGIC, FRS_PRAY_PROTECT_MAGIC, 0) == 0,
+        "PvM Protect from Magic blocks 100%");
+
+  CHECK(frs_combat_apply_prayer_damage(25, FRS_ATK_MELEE, FRS_PRAY_PROTECT_MELEE, 1) == 15,
+        "PvP Protect from Melee leaves 60% damage");
+  CHECK(frs_combat_apply_prayer_damage(20, FRS_ATK_RANGED, FRS_PRAY_PROTECT_MISSILES, 1) == 12,
+        "PvP Protect from Missiles leaves 60% damage");
+  CHECK(frs_combat_apply_prayer_damage(30, FRS_ATK_MAGIC, FRS_PRAY_PROTECT_MAGIC, 1) == 18,
+        "PvP Protect from Magic leaves 60% damage");
+
+  CHECK(frs_combat_apply_prayer_damage(25, FRS_ATK_MELEE, FRS_PRAY_PROTECT_MAGIC, 0) == 25,
+        "mismatched prayer takes full damage");
+  CHECK(frs_combat_apply_prayer_damage(25, FRS_ATK_RANGED, FRS_PRAY_NONE, 0) == 25,
+        "no prayer takes full damage");
+  CHECK(frs_combat_apply_prayer_damage(0, FRS_ATK_MELEE, FRS_PRAY_NONE, 0) == 0,
+        "zero damage stays zero");
+  CHECK(frs_combat_apply_prayer_damage(-4, FRS_ATK_MELEE, FRS_PRAY_NONE, 0) == 0,
+        "negative damage clamped to zero");
+
+  /* 5. Prayer drain resistance formula */
+  CHECK(fabs(frs_combat_prayer_drain_per_tick(FRS_PRAY_NONE, 0) - 0.0) < 1e-9,
+        "no active prayers -> 0 drain");
+  CHECK(fabs(frs_combat_prayer_drain_per_tick(FRS_PRAY_PROTECT_MELEE, 0) - (12.0 / 60.0)) < 1e-9,
+        "Protect Melee bonus 0 -> 12/60");
+  CHECK(fabs(frs_combat_prayer_drain_per_tick(FRS_PRAY_PROTECT_MELEE, 30) - (12.0 / 120.0)) < 1e-9,
+        "Protect Melee bonus 30 -> 12/120");
+  CHECK(fabs(frs_combat_prayer_drain_per_tick(FRS_PRAY_PROTECT_MELEE | FRS_PRAY_PIETY, 10) -
+             (36.0 / 80.0)) < 1e-9,
+        "Protect Melee + Piety bonus 10 -> 36/80");
+  CHECK(fabs(frs_combat_prayer_drain_per_tick(FRS_PRAY_RIGOUR | FRS_PRAY_EAGLE_EYE, 0) -
+             (36.0 / 60.0)) < 1e-9,
+        "Rigour + Eagle Eye bonus 0 -> 36/60");
+  CHECK(fabs(frs_combat_prayer_drain_per_tick(FRS_PRAY_AUGURY | FRS_PRAY_MYSTIC_MIGHT, -10) -
+             (36.0 / 60.0)) < 1e-9,
+        "negative prayer bonus clamped to 0 resistance bonus");
+
+  /* 6. Food & Shark+Karambwan combo-eating + overheal */
+  frs_food_spec_t shark = {20, 3, 0, 0};
+  frs_food_spec_t karambwan = {18, 2, 1, 0};
+  frs_food_spec_t angler = {22, 3, 0, 1};
+  int32_t new_hp = 0;
+  int32_t delay = 0;
+
+  CHECK(frs_combat_eat_food(50, 99, NULL, &new_hp, &delay) == FRS_ERR_INVALID_ARG,
+        "eat_food NULL food rejected");
+  CHECK(frs_combat_eat_food(50, 99, &shark, NULL, &delay) == FRS_ERR_INVALID_ARG,
+        "eat_food NULL out_new_hp rejected");
+  CHECK(frs_combat_eat_food(50, 99, &shark, &new_hp, NULL) == FRS_ERR_INVALID_ARG,
+        "eat_food NULL out_delay rejected");
+  CHECK(frs_combat_eat_food(50, 0, &shark, &new_hp, &delay) == FRS_ERR_INVALID_ARG,
+        "eat_food max_hp <= 0 rejected");
+
+  CHECK(frs_combat_eat_food(50, 99, &shark, &new_hp, &delay) == FRS_OK, "eat shark OK");
+  CHECK(new_hp == 70 && delay == 3, "shark heals +20 HP with 3-tick delay");
+
+  CHECK(frs_combat_eat_food(new_hp, 99, &karambwan, &new_hp, &delay) == FRS_OK, "combo karambwan OK");
+  CHECK(new_hp == 88 && delay == 2, "karambwan combo heals +18 HP (total +38) with 2-tick delay");
+
+  CHECK(frs_combat_eat_food(90, 99, &shark, &new_hp, &delay) == FRS_OK, "shark cap at max_hp");
+  CHECK(new_hp == 99, "standard food does not overheal");
+
+  CHECK(frs_combat_eat_food(108, 99, &shark, &new_hp, &delay) == FRS_OK, "preserve existing overheal");
+  CHECK(new_hp == 108, "eating normal food while overhealed preserves HP");
+
+  CHECK(frs_combat_eat_food(99, 99, &angler, &new_hp, &delay) == FRS_OK, "anglerfish overheal OK");
+  CHECK(new_hp == 111 && delay == 3, "anglerfish overheal cap at 99 -> 111 HP");
+}
+
+static void test_world_graph_router(void) {
+  frs_world_graph_t* g = frs_wgraph_create(16u);
+  CHECK(g != NULL, "wgraph create");
+  CHECK(frs_wgraph_portal_count(g) == 0u, "initial portal count 0");
+  CHECK(frs_wgraph_add_portal(NULL, NULL) == FRS_ERR_INVALID_ARG, "add_portal NULL rejected");
+
+  frs_varstore_t* vs = frs_varstore_create(64u, 512u);
+  CHECK(vs != NULL, "varstore for wgraph");
+  CHECK(frs_varstore_define_varbit(vs, 273u, 10u, 0u, 7u) == FRS_OK, "define quest varbit 273");
+  CHECK(frs_varstore_set_varbit(vs, 273u, 50u) == FRS_OK, "set varbit 273 = 50");
+
+  /* Portal edges: Agility shortcut, Magic global teleport, Varbit gate, Multi-plane stairs */
+  frs_portal_edge_t agi_shortcut;
+  memset(&agi_shortcut, 0, sizeof(agi_shortcut));
+  agi_shortcut.edge_id = 1u;
+  agi_shortcut.src = (frs_coord_t){7, 8, 0};
+  agi_shortcut.dst = (frs_coord_t){9, 8, 0};
+  agi_shortcut.type = FRS_PORTAL_AGILITY_SHORTCUT;
+  agi_shortcut.tick_cost = 2u;
+  agi_shortcut.req_agility_lvl = 5u;
+
+  frs_portal_edge_t varrock_tp;
+  memset(&varrock_tp, 0, sizeof(varrock_tp));
+  varrock_tp.edge_id = 2u;
+  varrock_tp.src = (frs_coord_t){-1, -1, 0};
+  varrock_tp.dst = (frs_coord_t){3213, 3424, 0};
+  varrock_tp.type = FRS_PORTAL_TELEPORT;
+  varrock_tp.tick_cost = 5u;
+  varrock_tp.req_magic_lvl = 25u;
+
+  frs_portal_edge_t quest_gate;
+  memset(&quest_gate, 0, sizeof(quest_gate));
+  quest_gate.edge_id = 3u;
+  quest_gate.src = (frs_coord_t){3267, 3227, 0};
+  quest_gate.dst = (frs_coord_t){3269, 3227, 0};
+  quest_gate.type = FRS_PORTAL_DOOR;
+  quest_gate.tick_cost = 1u;
+  quest_gate.req_varbit_id = 273u;
+  quest_gate.req_varbit_min = 110u;
+
+  frs_portal_edge_t castle_stairs;
+  memset(&castle_stairs, 0, sizeof(castle_stairs));
+  castle_stairs.edge_id = 4u;
+  castle_stairs.src = (frs_coord_t){20, 20, 0};
+  castle_stairs.dst = (frs_coord_t){20, 20, 1};
+  castle_stairs.type = FRS_PORTAL_STAIRS;
+  castle_stairs.tick_cost = 2u;
+
+  /* Gate checks via frs_wgraph_portal_allowed */
+  CHECK(frs_wgraph_portal_allowed(&agi_shortcut, 1u, 1u, vs) == 0, "agility 1 blocked on req 5");
+  CHECK(frs_wgraph_portal_allowed(&agi_shortcut, 5u, 1u, vs) == 1, "agility 5 allowed on req 5");
+  CHECK(frs_wgraph_portal_allowed(&varrock_tp, 1u, 24u, vs) == 0, "magic 24 blocked on req 25");
+  CHECK(frs_wgraph_portal_allowed(&varrock_tp, 1u, 25u, vs) == 1, "magic 25 allowed on req 25");
+  CHECK(frs_wgraph_portal_allowed(&quest_gate, 99u, 99u, NULL) == 0, "varbit gate denied without varstore");
+  CHECK(frs_wgraph_portal_allowed(&quest_gate, 99u, 99u, vs) == 0, "varbit 50 < 110 denied");
+  CHECK(frs_varstore_set_varbit(vs, 273u, 110u) == FRS_OK, "set varbit 273 = 110");
+  CHECK(frs_wgraph_portal_allowed(&quest_gate, 1u, 1u, vs) == 1, "varbit 110 >= 110 allowed");
+
+  CHECK(frs_wgraph_add_portal(g, &agi_shortcut) == FRS_OK, "add agi shortcut");
+  CHECK(frs_wgraph_add_portal(g, &varrock_tp) == FRS_OK, "add varrock teleport");
+  CHECK(frs_wgraph_add_portal(g, &quest_gate) == FRS_OK, "add quest gate");
+  CHECK(frs_wgraph_add_portal(g, &castle_stairs) == FRS_OK, "add castle stairs");
+  CHECK(frs_wgraph_portal_count(g) == 4u, "portal count == 4");
+
+  /* Global teleport routing: Magic 25 Varrock TP beats Magic 1 running */
+  frs_coord_t wps[32];
+  uint32_t ticks_low = 0u;
+  uint32_t ticks_tp = 0u;
+  frs_coord_t lumbridge = {3222, 3218, 0};
+  frs_coord_t varrock = {3213, 3424, 0};
+  int32_t n_low = frs_wgraph_find_route(g, NULL, 0, 0, lumbridge, varrock, 1u, 1u, 1, vs, wps, 32, &ticks_low);
+  CHECK(n_low >= 2 && ticks_low > 80u, "Magic 1 Lumbridge->Varrock runs (>80 ticks)");
+
+  int32_t n_tp = frs_wgraph_find_route(g, NULL, 0, 0, lumbridge, varrock, 1u, 25u, 1, vs, wps, 32, &ticks_tp);
+  CHECK(n_tp >= 2 && ticks_tp == 5u && ticks_tp < ticks_low,
+        "Magic 25 Lumbridge->Varrock uses 5-tick teleport");
+  CHECK(wps[0].x == lumbridge.x && wps[0].y == lumbridge.y, "route starts at Lumbridge");
+  CHECK(wps[n_tp - 1].x == varrock.x && wps[n_tp - 1].y == varrock.y, "route ends at Varrock");
+
+  /* Collision-map wall barrier: full wall at x=8 forces Agility 5 shortcut */
+  frs_world_graph_t* g_wall = frs_wgraph_create(4u);
+  CHECK(g_wall != NULL, "wgraph for wall barrier");
+  CHECK(frs_wgraph_add_portal(g_wall, &agi_shortcut) == FRS_OK, "add shortcut to wall graph");
+  frs_collision_map_t* cmap = frs_colmap_create(16u, 16u);
+  CHECK(cmap != NULL, "colmap for wgraph barrier");
+  for (int32_t y = 0; y < 16; ++y) {
+    frs_colmap_set_solid_object(cmap, 8, y, 1);
+  }
+  frs_coord_t west = {3, 8, 0};
+  frs_coord_t east = {12, 8, 0};
+  uint32_t wall_ticks = 0u;
+  int32_t n_blocked = frs_wgraph_find_route(g_wall, cmap, 0, 0, west, east, 1u, 1u, 1, vs, wps, 32, &wall_ticks);
+  CHECK(n_blocked == 0, "wall barrier unreachable at Agility 1");
+
+  int32_t n_shortcut = frs_wgraph_find_route(g_wall, cmap, 0, 0, west, east, 5u, 1u, 1, vs, wps, 32, &wall_ticks);
+  CHECK(n_shortcut >= 3 && wall_ticks > 0u, "Agility 5 crosses wall barrier via shortcut");
+  CHECK(wps[0].x == west.x && wps[n_shortcut - 1].x == east.x, "shortcut route endpoints match");
+  frs_wgraph_destroy(g_wall);
+
+  /* Multi-plane stairs: plane 0 -> plane 1 */
+  uint32_t stair_ticks = 0u;
+  frs_coord_t p0 = {20, 20, 0};
+  frs_coord_t p1 = {22, 20, 1};
+  int32_t n_stairs = frs_wgraph_find_route(g, NULL, 0, 0, p0, p1, 1u, 1u, 1, vs, wps, 32, &stair_ticks);
+  CHECK(n_stairs >= 2 && stair_ticks > 0u, "plane 0 -> plane 1 reachable via stairs");
+  CHECK(wps[0].plane == 0 && wps[n_stairs - 1].plane == 1, "stairs route transitions plane 0 -> 1");
+
+  /* Plane 0 -> plane 2 (no stairs to plane 2) must be unreachable */
+  frs_coord_t p2 = {22, 20, 2};
+  int32_t n_p2 = frs_wgraph_find_route(g, NULL, 0, 0, p0, p2, 99u, 99u, 1, vs, wps, 32, &stair_ticks);
+  CHECK(n_p2 == 0, "plane 0 -> plane 2 unreachable without stairs");
+
+  frs_colmap_destroy(cmap);
+  frs_varstore_destroy(vs);
+  frs_wgraph_destroy(g);
+}
+
 int main(void) {
   test_defaults_and_hashes();
   test_ge_tax();
@@ -486,6 +712,8 @@ int main(void) {
   test_colmap_bulk_load();
   test_varstore();
   test_world_combat_and_respawn();
+  test_pvm_combat_triangle();
+  test_world_graph_router();
   printf("[PASS] test_c11_abi: %d runtime checks + all compile-time _Static_asserts verified\n",
          g_checks_run);
   return 0;

@@ -1,15 +1,100 @@
-"""Clean-room OSRS melee combat formulas, XP drops, weighted drop tables, and GE tax."""
+"""Clean-room OSRS combat triangle formulas, prayers, food, XP drops, drop tables, and GE tax."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from enum import Enum
+from enum import Enum, IntEnum, IntFlag
 import math
 import random
 from typing import Dict, List, Tuple
 
 GE_TAX_EXEMPT_THRESHOLD = 50
 GE_TAX_CAP_GP = 5_000_000
+
+
+class AttackType(IntEnum):
+    """Canonical PvM combat triangle attack types matching ``frs_attack_type_t``."""
+
+    MELEE = 0
+    RANGED = 1
+    MAGIC = 2
+
+
+class PrayerFlag(IntFlag):
+    """Canonical active prayer bitflags matching ``frs_prayer_flags_t``."""
+
+    NONE = 0x00000000
+    PROTECT_MELEE = 1 << 0     # drain 12
+    PROTECT_MISSILES = 1 << 1  # drain 12
+    PROTECT_MAGIC = 1 << 2     # drain 12
+    PIETY = 1 << 3             # drain 24
+    RIGOUR = 1 << 4            # drain 24
+    AUGURY = 1 << 5            # drain 24
+    EAGLE_EYE = 1 << 6         # drain 12
+    MYSTIC_MIGHT = 1 << 7      # drain 12
+
+
+@dataclass(frozen=True)
+class FoodSpec:
+    """Consumable healing item matching ``frs_food_spec_t``."""
+
+    name: str
+    heal_hp: int
+    eat_delay_ticks: int = 3
+    is_karambwan: bool = False
+    allow_overheal: bool = False
+
+
+@dataclass(frozen=True)
+class SpellSpec:
+    """Combat spell or powered-staff cast matching ``frs_spell_spec_t``."""
+
+    name: str
+    base_max_hit: int
+    attack_speed_ticks: int = 5
+    range_tiles: int = 10
+    magic_dmg_mult: float = 1.0
+
+
+SHARK_FOOD = FoodSpec(
+    name="Shark",
+    heal_hp=20,
+    eat_delay_ticks=3,
+    is_karambwan=False,
+    allow_overheal=False,
+)
+
+KARAMBWAN_FOOD = FoodSpec(
+    name="Cooked karambwan",
+    heal_hp=18,
+    eat_delay_ticks=2,
+    is_karambwan=True,
+    allow_overheal=False,
+)
+
+ANGLERFISH_FOOD = FoodSpec(
+    name="Anglerfish",
+    heal_hp=22,
+    eat_delay_ticks=3,
+    is_karambwan=False,
+    allow_overheal=True,
+)
+
+FIRE_STRIKE_SPELL = SpellSpec(
+    name="Fire Strike",
+    base_max_hit=8,
+    attack_speed_ticks=5,
+    range_tiles=10,
+    magic_dmg_mult=1.0,
+)
+
+TRIDENT_SPELL = SpellSpec(
+    name="Trident of the seas",
+    base_max_hit=28,
+    attack_speed_ticks=4,
+    range_tiles=7,
+    magic_dmg_mult=1.0,
+)
 
 
 class CombatStyle(str, Enum):
@@ -201,3 +286,147 @@ def roll_drops(rng: random.Random, drops: Tuple[DropEntry, ...]) -> List[Tuple[s
             out.append((chosen.item, qty))
 
     return out
+
+
+# =========================================================================
+# v0.3 PvM Combat Triangle: Ranged, Magic, Protection Prayers & Eating
+# =========================================================================
+
+
+def compute_ranged_max_hit(
+    effective_ranged: int,
+    ranged_strength_bonus: int,
+    gear_mult: float = 1.0,
+) -> int:
+    """OSRS ranged max hit: floor(floor((eff_ranged * (str_bonus + 64) + 320) / 640) * gear_mult)."""
+    if math.isnan(gear_mult):
+        return 0
+    base = (effective_ranged * (ranged_strength_bonus + 64) + 320) // 640
+    val = math.floor(base * gear_mult)
+    return max(0, val)
+
+
+def compute_ranged_attack_roll(
+    effective_ranged: int,
+    ranged_attack_bonus: int,
+    gear_mult: float = 1.0,
+) -> int:
+    """OSRS ranged max attack roll: floor(eff_ranged * (atk_bonus + 64) * gear_mult)."""
+    if math.isnan(gear_mult):
+        return 0
+    val = math.floor(effective_ranged * (ranged_attack_bonus + 64) * gear_mult)
+    return max(0, val)
+
+
+def compute_magic_max_hit(base_max_hit: int, magic_dmg_mult: float = 1.0) -> int:
+    """OSRS magic max hit: floor(base_max_hit * magic_dmg_mult), clamped >= 0."""
+    if base_max_hit <= 0 or math.isnan(magic_dmg_mult) or magic_dmg_mult <= 0.0:
+        return 0
+    return max(0, math.floor(base_max_hit * magic_dmg_mult))
+
+
+def compute_magic_attack_roll(
+    effective_magic: int,
+    magic_attack_bonus: int,
+    gear_mult: float = 1.0,
+) -> int:
+    """OSRS magic max attack roll: floor(eff_magic * (atk_bonus + 64) * gear_mult)."""
+    if math.isnan(gear_mult):
+        return 0
+    val = math.floor(effective_magic * (magic_attack_bonus + 64) * gear_mult)
+    return max(0, val)
+
+
+def compute_npc_magic_defence_roll(npc_magic_lvl: int, npc_magic_def_bonus: int) -> int:
+    """OSRS NPC magic defence roll: (npc_magic_lvl + 9) * (npc_magic_def_bonus + 64), clamped >= 0."""
+    return max(0, (npc_magic_lvl + 9) * (npc_magic_def_bonus + 64))
+
+
+def compute_projectile_delay_ticks(atk_type: AttackType | int, chebyshev_dist: int) -> int:
+    """OSRS hitsplat/projectile travel delay in 600 ms ticks."""
+    dist = max(0, int(chebyshev_dist))
+    atype = int(atk_type)
+    if atype == int(AttackType.RANGED):
+        return 1 + (3 + dist) // 6
+    if atype == int(AttackType.MAGIC):
+        return 1 + (1 + dist) // 3
+    return 1
+
+
+def apply_prayer_damage(
+    raw_damage: int,
+    incoming_type: AttackType | int,
+    active_prayers: PrayerFlag | int,
+    is_pvp: bool = False,
+) -> int:
+    """Apply protection prayer mitigation (100% PvM block, 40% PvP reduction)."""
+    if raw_damage <= 0:
+        return 0
+    flags = int(active_prayers)
+    atype = int(incoming_type)
+    protected = False
+    if atype == int(AttackType.MELEE):
+        protected = (flags & int(PrayerFlag.PROTECT_MELEE)) != 0
+    elif atype == int(AttackType.RANGED):
+        protected = (flags & int(PrayerFlag.PROTECT_MISSILES)) != 0
+    elif atype == int(AttackType.MAGIC):
+        protected = (flags & int(PrayerFlag.PROTECT_MAGIC)) != 0
+    if protected:
+        return (raw_damage * 6) // 10 if is_pvp else 0
+    return raw_damage
+
+
+def compute_prayer_drain_per_tick(
+    active_prayers: PrayerFlag | int,
+    prayer_bonus: int = 0,
+) -> float:
+    """Exact OSRS prayer points drained per 600 ms tick."""
+    flags = int(active_prayers)
+    drain_effect = 0
+    if flags & int(PrayerFlag.PROTECT_MELEE):
+        drain_effect += 12
+    if flags & int(PrayerFlag.PROTECT_MISSILES):
+        drain_effect += 12
+    if flags & int(PrayerFlag.PROTECT_MAGIC):
+        drain_effect += 12
+    if flags & int(PrayerFlag.EAGLE_EYE):
+        drain_effect += 12
+    if flags & int(PrayerFlag.MYSTIC_MIGHT):
+        drain_effect += 12
+    if flags & int(PrayerFlag.PIETY):
+        drain_effect += 24
+    if flags & int(PrayerFlag.RIGOUR):
+        drain_effect += 24
+    if flags & int(PrayerFlag.AUGURY):
+        drain_effect += 24
+    if drain_effect == 0:
+        return 0.0
+    resistance = 60.0 + 2.0 * float(max(0, int(prayer_bonus)))
+    return float(drain_effect) / resistance
+
+
+def apply_eat_food(
+    current_hp: int,
+    max_hp: int,
+    food: FoodSpec,
+) -> Tuple[int, int]:
+    """Apply food healing and return ``(new_hp, attack_delay_delta)``."""
+    if max_hp <= 0:
+        raise ValueError("max_hp must be positive")
+    cap = (max_hp + (max_hp // 10) + 3) if food.allow_overheal else max_hp
+    heal = max(0, int(food.heal_hp))
+    if current_hp > cap:
+        new_hp = current_hp
+    else:
+        new_hp = min(cap, current_hp + heal)
+    return new_hp, int(food.eat_delay_ticks)
+
+
+def roll_combat_hit(
+    rng: random.Random,
+    attack_roll: int,
+    defence_roll: int,
+    max_hit: int,
+) -> Tuple[bool, int]:
+    """Perform one deterministic OSRS combat hit roll returning ``(landed, damage)``."""
+    return roll_melee_hit(rng, attack_roll, defence_roll, max_hit)

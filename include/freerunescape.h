@@ -36,7 +36,7 @@ extern "C" {
  * ========================================================================= */
 
 #define FRS_API_VERSION_MAJOR 0u
-#define FRS_API_VERSION_MINOR 2u
+#define FRS_API_VERSION_MINOR 3u
 #define FRS_API_VERSION_PATCH 0u
 
 #define FRS_TICK_MS                 600u
@@ -529,6 +529,68 @@ typedef struct frs_cs2_vm_limits {
 typedef struct frs_collision_map frs_collision_map_t;
 typedef struct frs_varstore      frs_varstore_t;
 typedef struct frs_world         frs_world_t;
+typedef struct frs_world_graph   frs_world_graph_t;
+
+/* =========================================================================
+ * v0.3 PvM Combat Triangle: Ranged, Magic, Protection Prayers & Eating
+ * ========================================================================= */
+
+typedef enum frs_attack_type {
+  FRS_ATK_MELEE  = 0,
+  FRS_ATK_RANGED = 1,
+  FRS_ATK_MAGIC  = 2
+} frs_attack_type_t;
+
+typedef uint32_t frs_prayer_flags_t;
+
+#define FRS_PRAY_NONE             ((frs_prayer_flags_t)0x00000000u)
+#define FRS_PRAY_PROTECT_MELEE    ((frs_prayer_flags_t)(1u << 0)) /* drain 12 */
+#define FRS_PRAY_PROTECT_MISSILES ((frs_prayer_flags_t)(1u << 1)) /* drain 12 */
+#define FRS_PRAY_PROTECT_MAGIC    ((frs_prayer_flags_t)(1u << 2)) /* drain 12 */
+#define FRS_PRAY_PIETY            ((frs_prayer_flags_t)(1u << 3)) /* drain 24 */
+#define FRS_PRAY_RIGOUR           ((frs_prayer_flags_t)(1u << 4)) /* drain 24 */
+#define FRS_PRAY_AUGURY           ((frs_prayer_flags_t)(1u << 5)) /* drain 24 */
+#define FRS_PRAY_EAGLE_EYE        ((frs_prayer_flags_t)(1u << 6)) /* drain 12 */
+#define FRS_PRAY_MYSTIC_MIGHT     ((frs_prayer_flags_t)(1u << 7)) /* drain 12 */
+
+typedef struct frs_food_spec {
+  int32_t heal_hp;
+  int32_t eat_delay_ticks; /* 3 for standard food (shark/manta), 2 for karambwan combo-eat */
+  int     is_karambwan;    /* 1 = combo-eatable on same tick as standard food */
+  int     allow_overheal;  /* 1 = anglerfish / brew overheal cap */
+} frs_food_spec_t;
+
+typedef struct frs_spell_spec {
+  int32_t base_max_hit;
+  int32_t attack_speed_ticks; /* 5 standard spellbook, 4 powered staff */
+  int32_t range_tiles;        /* 10 standard, 7-8 powered staves */
+  double  magic_dmg_mult;     /* 1.0 + equipment magic damage % */
+} frs_spell_spec_t;
+
+/* =========================================================================
+ * v0.3 Multi-Region World Graph & Portal / Shortcut / Teleport Edges
+ * ========================================================================= */
+
+typedef enum frs_portal_type {
+  FRS_PORTAL_DOOR             = 0,
+  FRS_PORTAL_STAIRS           = 1,
+  FRS_PORTAL_AGILITY_SHORTCUT = 2,
+  FRS_PORTAL_TELEPORT         = 3,
+  FRS_PORTAL_FAIRY_RING       = 4,
+  FRS_PORTAL_SPIRIT_TREE      = 5
+} frs_portal_type_t;
+
+typedef struct frs_portal_edge {
+  uint32_t          edge_id;
+  frs_coord_t       src;            /* For global teleports, src.x = -1, src.y = -1 */
+  frs_coord_t       dst;
+  frs_portal_type_t type;
+  uint32_t          tick_cost;
+  uint32_t          req_agility_lvl;
+  uint32_t          req_magic_lvl;
+  uint32_t          req_varbit_id;  /* 0 = no varbit gate */
+  uint32_t          req_varbit_min;
+} frs_portal_edge_t;
 
 /* =========================================================================
  * Defaults, Utilities & HAL Verification API
@@ -625,6 +687,52 @@ int      frs_combat_roll_melee(uint64_t* rng_state, int32_t attack_roll, int32_t
                                int32_t max_hit, int32_t* out_damage);
 void     frs_combat_xp_for_hit(frs_combat_style_t style, int32_t damage,
                                double* out_atk, double* out_str, double* out_def, double* out_hp);
+
+/* v0.3 PvM Combat Triangle API (Ranged, Magic, Protection Prayers, Combo-Eating) */
+int32_t  frs_combat_ranged_max_hit(int32_t effective_ranged, int32_t ranged_strength_bonus,
+                                   double gear_mult);
+int32_t  frs_combat_ranged_attack_roll(int32_t effective_ranged, int32_t ranged_attack_bonus,
+                                       double gear_mult);
+int32_t  frs_combat_magic_max_hit(int32_t base_max_hit, double magic_dmg_mult);
+int32_t  frs_combat_magic_attack_roll(int32_t effective_magic, int32_t magic_attack_bonus,
+                                      double gear_mult);
+int32_t  frs_combat_npc_magic_defence_roll(int32_t npc_magic_lvl, int32_t npc_magic_def_bonus);
+int32_t  frs_combat_projectile_delay_ticks(frs_attack_type_t atk_type, int32_t chebyshev_dist);
+int32_t  frs_combat_apply_prayer_damage(int32_t raw_damage, frs_attack_type_t incoming_type,
+                                        frs_prayer_flags_t active_prayers, int is_pvp);
+double   frs_combat_prayer_drain_per_tick(frs_prayer_flags_t active_prayers, int32_t prayer_bonus);
+frs_status_t frs_combat_eat_food(int32_t current_hp, int32_t max_hp,
+                                 const frs_food_spec_t* food,
+                                 int32_t* out_new_hp, int32_t* out_attack_delay_delta);
+
+/* =========================================================================
+ * v0.3 Multi-Region World Graph Router API
+ * ========================================================================= */
+
+frs_world_graph_t* frs_wgraph_create(uint32_t max_edges);
+void               frs_wgraph_destroy(frs_world_graph_t* g);
+frs_status_t       frs_wgraph_add_portal(frs_world_graph_t* g, const frs_portal_edge_t* edge);
+uint32_t           frs_wgraph_portal_count(const frs_world_graph_t* g);
+int                frs_wgraph_portal_allowed(const frs_portal_edge_t* edge,
+                                             uint32_t agility_lvl, uint32_t magic_lvl,
+                                             const frs_varstore_t* varstore);
+/*
+ * Hybrid world router: computes lowest-tick route from `start` to `goal` using
+ * walking speed (1 or 2 tiles/tick) plus unlocked portal/teleport/shortcut edges.
+ * When `colmap != NULL`, walking segments inside `[origin_x..origin_x+w) x [origin_y..origin_y+h)`
+ * use exact C11 BFS step counts; outside bounds or when `colmap == NULL`, Chebyshev estimate is used.
+ * Writes waypoints (start -> portal hops -> goal) into `out_waypoints` up to `max_waypoints`.
+ * Returns waypoint count (> 0), 0 if unreachable, or negative frs_status_t on error.
+ */
+int32_t            frs_wgraph_find_route(const frs_world_graph_t* g,
+                                         const frs_collision_map_t* colmap,
+                                         int32_t origin_x, int32_t origin_y,
+                                         frs_coord_t start, frs_coord_t goal,
+                                         uint32_t agility_lvl, uint32_t magic_lvl,
+                                         int running,
+                                         const frs_varstore_t* varstore,
+                                         frs_coord_t* out_waypoints, int32_t max_waypoints,
+                                         uint32_t* out_total_ticks);
 
 /* =========================================================================
  * Varp / Varbit Bit-Store API
