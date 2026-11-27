@@ -1,11 +1,12 @@
-"""Self-Contained Zero-Dependency HTML5 Canvas 2D Interactive Twin Replay Viewer (v0.2).
+"""Self-Contained Zero-Dependency HTML5 Canvas 2D Interactive Twin Replay Viewer (v0.4).
 
 Copyright 2026 FreeRuneScape Contributors
 SPDX-License-Identifier: Apache-2.0
 
-Records a deterministic multi-agent 600 ms tick episode on either a synthetic 64x64
-Lumbridge Courtyard + River + Chicken Pen map OR a real OpenRS2 64x64 collision
-region loaded from SQLite, and emits a 100% self-contained single-file HTML5
+Records a deterministic multi-agent 600 ms tick episode OR a trained RL policy
+rollout on ``OSRSVecEnv`` (either on the default 64x64 arena, synthetic 64x64
+Lumbridge Courtyard + River + Chicken Pen, OR a real OpenRS2 64x64 collision
+region loaded from SQLite), and emits a 100% self-contained single-file HTML5
 Canvas interactive viewer (zero external scripts, zero CDN URLs, works offline
 via ``file://``).
 """
@@ -70,6 +71,19 @@ _VIEWER_WEAPON = WeaponSpec(
 )
 
 _EXTERNAL_URL_RE = re.compile(r"(?:https?://|//cdn\.|//fonts\.)", re.IGNORECASE)
+
+VEC_ACTION_NAMES: Tuple[str, ...] = (
+    "NOOP",
+    "WALK_W",
+    "WALK_E",
+    "WALK_S",
+    "WALK_N",
+    "WALK_SW",
+    "WALK_SE",
+    "WALK_NW",
+    "WALK_NE",
+    "ATTACK_NEAREST",
+)
 
 
 def decode_collision_flags(flag: int) -> List[str]:
@@ -694,7 +708,86 @@ canvas {
   border-left: 1px solid var(--border);
   display: flex;
   flex-direction: column;
+  overflow-y: auto;
+}
+.policy-card { display: none; }
+.policy-card.active { display: block; }
+.policy-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.policy-pill {
+  font-size: 10px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #21262d;
+  border: 1px solid var(--border);
+  color: var(--green);
+}
+.policy-pill.algo { color: var(--gold); }
+.policy-pill.arch { color: var(--purple); }
+.policy-stats {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  margin-bottom: 8px;
+}
+.policy-stats .k { color: var(--muted); }
+.prob-list {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin-bottom: 9px;
+}
+.prob-row {
+  display: grid;
+  grid-template-columns: 92px 1fr 38px;
+  align-items: center;
+  gap: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+}
+.prob-row.chosen .prob-lbl { color: var(--green); font-weight: 700; }
+.prob-row.masked { opacity: 0.42; }
+.prob-lbl { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prob-track {
+  height: 7px;
+  background: #0d1117;
+  border: 1px solid var(--border);
+  border-radius: 3px;
   overflow: hidden;
+}
+.prob-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 2px;
+}
+.prob-row.chosen .prob-fill { background: var(--green); }
+.prob-pct { text-align: right; color: var(--text); }
+.spark-wrap {
+  background: #0d1117;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 6px 8px;
+}
+.spark-hdr {
+  display: flex;
+  justify-content: space-between;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  color: var(--muted);
+  margin-bottom: 4px;
+}
+.spark-hdr strong { color: var(--green); }
+#policy-reward-sparkline {
+  width: 100%;
+  height: 44px;
+  display: block;
 }
 .card {
   padding: 12px 14px;
@@ -855,6 +948,20 @@ input[type="range"] {
   </main>
 
   <aside class="sidebar">
+    <section class="card policy-card" id="policy-telemetry-card">
+      <h3>Policy Telemetry</h3>
+      <div class="policy-badges" id="policy-badges"></div>
+      <div class="policy-stats" id="policy-stats"></div>
+      <div class="prob-list" id="policy-prob-bars"></div>
+      <div class="spark-wrap">
+        <div class="spark-hdr">
+          <span>RL Training Curve</span>
+          <span id="policy-curve-delta">--</span>
+        </div>
+        <svg id="policy-reward-sparkline" viewBox="0 0 280 44" preserveAspectRatio="none"></svg>
+      </div>
+    </section>
+
     <section class="card">
       <h3>Layers</h3>
       <div class="layers">
@@ -926,6 +1033,11 @@ input[type="range"] {
   const GRID = DATA.grid;
   const FRAMES = DATA.frames;
   const META = DATA.meta;
+  const POLICY_META = DATA.policy_meta || META.policy_meta || null;
+  const ACTION_NAMES = (POLICY_META && POLICY_META.action_names) || [
+    "NOOP", "WALK_W", "WALK_E", "WALK_S", "WALK_N",
+    "WALK_SW", "WALK_SE", "WALK_NW", "WALK_NE", "ATTACK_NEAREST"
+  ];
 
   const FLAG_BITS = [
     [1 << 0, "W_NW"], [1 << 1, "W_N"], [1 << 2, "W_NE"], [1 << 3, "W_E"],
@@ -950,6 +1062,112 @@ input[type="range"] {
   const btnNext = document.getElementById("btn-next");
   const selSpeed = document.getElementById("sel-speed");
   const inspector = document.getElementById("inspector");
+  const policyCard = document.getElementById("policy-telemetry-card");
+  const policyBadges = document.getElementById("policy-badges");
+  const policyStats = document.getElementById("policy-stats");
+  const policyProbBars = document.getElementById("policy-prob-bars");
+  const policyCurveDelta = document.getElementById("policy-curve-delta");
+  const policySparkline = document.getElementById("policy-reward-sparkline");
+
+  function extractHistorySeries(hist) {
+    if (!Array.isArray(hist)) return [];
+    const pts = [];
+    for (let i = 0; i < hist.length; i++) {
+      const item = hist[i];
+      if (typeof item === "number" && Number.isFinite(item)) {
+        pts.push(item);
+      } else if (item && typeof item === "object") {
+        const cand = (item.eval_reward !== undefined) ? item.eval_reward
+          : (item.mean_reward !== undefined) ? item.mean_reward
+          : (item.reward !== undefined) ? item.reward
+          : (item.return !== undefined) ? item.return : null;
+        if (typeof cand === "number" && Number.isFinite(cand)) pts.push(cand);
+      }
+    }
+    return pts;
+  }
+
+  function renderPolicySparkline() {
+    if (!POLICY_META || !policyCard) return;
+    policyCard.classList.add("active");
+    const algo = String(POLICY_META.algo || "ppo").toUpperCase();
+    const backend = String(POLICY_META.backend || "stdlib");
+    const arch = String(POLICY_META.arch || "linear");
+    policyBadges.innerHTML =
+      '<span class="policy-pill algo">' + algo + "</span>" +
+      '<span class="policy-pill">' + backend + "</span>" +
+      '<span class="policy-pill arch">' + arch + "</span>";
+
+    const pts = extractHistorySeries(POLICY_META.training_history || []);
+    if (pts.length === 0) {
+      policyCurveDelta.textContent = "no history";
+      policySparkline.innerHTML =
+        '<line x1="2" y1="22" x2="278" y2="22" stroke="#30363d" stroke-width="1" stroke-dasharray="3,3" />';
+      return;
+    }
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    policyCurveDelta.innerHTML =
+      first.toFixed(2) + " &rarr; <strong>" + last.toFixed(2) + "</strong>";
+
+    let minV = pts[0], maxV = pts[0];
+    for (let i = 1; i < pts.length; i++) {
+      if (pts[i] < minV) minV = pts[i];
+      if (pts[i] > maxV) maxV = pts[i];
+    }
+    const span = Math.max(1e-6, maxV - minV);
+    const W = 280, H = 44, padX = 4, padY = 5;
+    const coords = pts.map((v, i) => {
+      const x = pts.length === 1 ? W * 0.5 : padX + (i / (pts.length - 1)) * (W - 2 * padX);
+      const y = H - padY - ((v - minV) / span) * (H - 2 * padY);
+      return [x, y];
+    });
+    const polyPts = coords.map(c => c[0].toFixed(1) + "," + c[1].toFixed(1)).join(" ");
+    const areaPts =
+      coords[0][0].toFixed(1) + "," + (H - 1) + " " +
+      polyPts + " " +
+      coords[coords.length - 1][0].toFixed(1) + "," + (H - 1);
+    const lastPt = coords[coords.length - 1];
+    policySparkline.innerHTML =
+      '<polygon points="' + areaPts + '" fill="rgba(63,185,80,0.16)" />' +
+      '<polyline points="' + polyPts + '" fill="none" stroke="#3fb950" stroke-width="2" />' +
+      '<circle cx="' + lastPt[0].toFixed(1) + '" cy="' + lastPt[1].toFixed(1) + '" r="3" fill="#39c5cf" />';
+  }
+
+  function updatePolicyTelemetry() {
+    if (!POLICY_META || !policyCard) return;
+    const frame = FRAMES[frameIdx];
+    const p = frame && frame.policy ? frame.policy : null;
+    if (!p) return;
+
+    const actName = p.action_name || ACTION_NAMES[p.action_id] || String(p.action_id);
+    policyStats.innerHTML =
+      '<div><span class="k">Action: </span><strong>' + actName + "</strong></div>" +
+      '<div><span class="k">Kills: </span><strong>' + (p.kills || 0) + "</strong></div>" +
+      '<div><span class="k">Step Rew: </span><strong>' + Number(p.step_reward || 0).toFixed(3) + "</strong></div>" +
+      '<div><span class="k">Cum Rew: </span><strong>' + Number(p.cumulative_reward || 0).toFixed(2) + "</strong></div>";
+
+    const probs = Array.isArray(p.probs) ? p.probs : [];
+    const mask = Array.isArray(p.mask) ? p.mask : [];
+    const rows = [];
+    for (let a = 0; a < ACTION_NAMES.length; a++) {
+      const pr = Number(probs[a] || 0);
+      const pct = Math.max(0, Math.min(100, pr * 100));
+      const isChosen = a === p.action_id;
+      const isMasked = mask.length > a && mask[a] === 0;
+      const cls = "prob-row" + (isChosen ? " chosen" : "") + (isMasked ? " masked" : "");
+      rows.push(
+        '<div class="' + cls + '">' +
+          '<span class="prob-lbl">' + ACTION_NAMES[a] + "</span>" +
+          '<div class="prob-track"><div class="prob-fill" style="width:' + pct.toFixed(1) + '%"></div></div>' +
+          '<span class="prob-pct">' + pct.toFixed(0) + "%</span>" +
+        "</div>"
+      );
+    }
+    policyProbBars.innerHTML = rows.join("");
+  }
+
+  renderPolicySparkline();
 
   document.getElementById("hdr-region").textContent = META.label || META.region_key;
   document.getElementById("hdr-source").textContent = META.source + " | " + GRID.width + "x" + GRID.height;
@@ -1256,6 +1474,7 @@ input[type="range"] {
     draw();
     updateFeed();
     updateInspector();
+    updatePolicyTelemetry();
   }
 
   btnPlay.addEventListener("click", () => {
@@ -1411,6 +1630,520 @@ def write_viewer_bundle(
             "npcs": meta["npcs"],
             "flag_stats": meta["flag_stats"],
             "episode_stats": meta["episode_stats"],
+        },
+        "diagnostics": diagnostics,
+    }
+
+
+def _build_default_vec_arena_tilemap(width: int = 64, height: int = 64) -> TileMap:
+    """Mirror ``build_default_arena_map`` from ``src/frs_vec_env.c`` for 2D policy replay rendering."""
+    tmap = TileMap(width, height)
+    if width < 16 or height < 16:
+        return tmap
+    x0, y0 = 4, 4
+    x1, y1 = width - 5, height - 5
+    gate_y = (y0 + y1) // 2
+    for x in range(x0, x1 + 1):
+        tmap.add_edge_wall(x, y0, "S", blocks_projectile=False)
+        tmap.add_edge_wall(x, y1, "N", blocks_projectile=False)
+    for y in range(y0, y1 + 1):
+        tmap.add_edge_wall(x0, y, "W", blocks_projectile=False)
+        if y != gate_y:
+            tmap.add_edge_wall(x1, y, "E", blocks_projectile=False)
+    if width >= 20 and height >= 20:
+        tmap.set_solid_object(width // 2, height // 2, blocks_projectile=True)
+    return tmap
+
+
+def _load_policy_object(policy: Any) -> Any:
+    """Resolve a ``TrainedPolicy`` instance, JSON checkpoint path, or serialized dict."""
+    from sim.rl_train import TrainedPolicy
+
+    if isinstance(policy, (str, Path)):
+        return TrainedPolicy.load(Path(policy))
+    if isinstance(policy, dict):
+        return TrainedPolicy.from_dict(policy)
+    return policy
+
+
+def _extract_policy_meta(policy_obj: Any) -> Dict[str, Any]:
+    """Extract portable ``policy_meta`` fields cleanly from a ``TrainedPolicy``."""
+    raw: Dict[str, Any] = {}
+    if hasattr(policy_obj, "to_dict"):
+        try:
+            raw = dict(policy_obj.to_dict())
+        except Exception:
+            raw = {}
+    meta_sub = raw.get("metadata") if isinstance(raw.get("metadata"), dict) else {}
+    algo = getattr(policy_obj, "algo", raw.get("algo", meta_sub.get("algo", "ppo")))
+    backend = getattr(policy_obj, "backend", raw.get("backend", meta_sub.get("backend", "stdlib")))
+    arch = getattr(policy_obj, "arch", raw.get("arch", meta_sub.get("arch", "linear")))
+    history = getattr(
+        policy_obj,
+        "training_history",
+        raw.get("training_history", meta_sub.get("training_history", [])),
+    )
+    if not isinstance(history, list):
+        history = list(history) if history else []
+    return {
+        "schema_version": str(raw.get("schema_version", "freerunescape.policy.v1")),
+        "algo": str(algo),
+        "backend": str(backend),
+        "arch": str(arch),
+        "obs_dim": int(getattr(policy_obj, "obs_dim", raw.get("obs_dim", 12))),
+        "action_dim": int(getattr(policy_obj, "action_dim", raw.get("action_dim", len(VEC_ACTION_NAMES)))),
+        "action_names": list(VEC_ACTION_NAMES),
+        "training_history": history,
+    }
+
+
+def _unpack_world_snapshot(snap: Dict[str, Any]) -> Tuple[Dict[str, Any], List[Dict[str, Any]]]:
+    """Normalize ``OSRSVecEnv.snapshot_world`` output across flat or nested coordinate schemas."""
+    ag = snap.get("agent", {})
+    ag_pos = ag.get("pos")
+    if isinstance(ag_pos, (list, tuple)) and len(ag_pos) >= 2:
+        ax, ay = int(ag_pos[0]), int(ag_pos[1])
+    elif isinstance(ag_pos, dict):
+        ax, ay = int(ag_pos.get("x", 0)), int(ag_pos.get("y", 0))
+    else:
+        ax, ay = int(ag.get("x", 0)), int(ag.get("y", 0))
+
+    if "xp_total" in ag:
+        xp_total = float(ag["xp_total"])
+    elif "xp" in ag and isinstance(ag["xp"], (int, float)):
+        xp_total = float(ag["xp"])
+    else:
+        xp_total = (
+            float(ag.get("xp_attack", 0.0))
+            + float(ag.get("xp_strength", 0.0))
+            + float(ag.get("xp_defence", 0.0))
+            + float(ag.get("xp_hitpoints", 0.0))
+        )
+
+    agent_norm = {
+        "x": ax,
+        "y": ay,
+        "kills": int(ag.get("kills", 0)),
+        "xp_total": xp_total,
+        "running": bool(ag.get("running", True)),
+        "target_npc_id": int(ag.get("target_npc_id", -1)),
+        "attack_cooldown": int(ag.get("attack_cooldown", 0)),
+    }
+
+    npcs_norm: List[Dict[str, Any]] = []
+    for idx, n in enumerate(snap.get("npcs", [])):
+        npos = n.get("pos")
+        if isinstance(npos, (list, tuple)) and len(npos) >= 2:
+            nx, ny = int(npos[0]), int(npos[1])
+        elif isinstance(npos, dict):
+            nx, ny = int(npos.get("x", 0)), int(npos.get("y", 0))
+        else:
+            nx, ny = int(n.get("x", 0)), int(n.get("y", 0))
+        raw_id = n.get("id", n.get("npc_id", idx))
+        nid = str(raw_id) if isinstance(raw_id, str) else f"npc_{int(raw_id)}"
+        dying_val = n.get("dying")
+        if dying_val is None:
+            dying_val = int(n.get("dying_until_tick", -1)) >= 0
+        npcs_norm.append(
+            {
+                "id": nid,
+                "name": str(n.get("name", "Chicken")),
+                "x": nx,
+                "y": ny,
+                "hp": int(n.get("hp", 0)),
+                "max_hp": max(1, int(n.get("max_hp", 3))),
+                "alive": bool(n.get("alive", True)),
+                "dying": bool(dying_val),
+                "respawn_in": max(0, int(n.get("respawn_in", 0))),
+            }
+        )
+    return agent_norm, npcs_norm
+
+
+def record_policy_replay(
+    policy: Any,
+    *,
+    ticks: int = 120,
+    region: Optional[Any] = None,
+    sqlite_path: Optional[str | Path] = None,
+    region_key: str = "50_50",
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Run a trained ``TrainedPolicy`` tick-by-tick on ``OSRSVecEnv`` and record 2D Canvas replay frames."""
+    from sim.region_loader import (
+        build_mock_lumbridge_region,
+        load_region_from_sqlite,
+        load_region_into_tilemap,
+    )
+    from sim.vec_env import ACT_COUNT, FRS_VEC_OBS_DIM, OSRSVecEnv
+
+    ticks = max(1, int(ticks))
+    policy_obj = _load_policy_object(policy)
+    policy_meta = _extract_policy_meta(policy_obj)
+
+    region_obj: Optional[Any] = None
+    if region is not None:
+        if hasattr(region, "flags") and hasattr(region, "width") and hasattr(region, "height"):
+            region_obj = region
+        elif isinstance(region, str):
+            if sqlite_path is not None:
+                region_obj = load_region_from_sqlite(sqlite_path, region_key=region)
+            else:
+                region_obj = build_mock_lumbridge_region()
+    elif sqlite_path is not None:
+        region_obj = load_region_from_sqlite(sqlite_path, region_key=region_key)
+
+    if region_obj is not None:
+        tmap = load_region_into_tilemap(region_obj)
+        map_meta = {
+            "region_key": getattr(region_obj, "region_key", region_key),
+            "label": getattr(region_obj, "label", str(region_key)),
+            "source": getattr(region_obj, "source", "region_data"),
+            "width": tmap.width,
+            "height": tmap.height,
+            "plane": getattr(region_obj, "plane", 0),
+        }
+        env_ctx = OSRSVecEnv.from_region(
+            region_obj,
+            num_envs=1,
+            num_threads=1,
+            max_ticks_per_episode=max(ticks + 10, 250),
+            base_seed=seed,
+        )
+    else:
+        tmap = _build_default_vec_arena_tilemap(64, 64)
+        map_meta = {
+            "region_key": "default_arena",
+            "label": "Default C11 RL Arena (64x64)",
+            "source": "c11_vec_env",
+            "width": tmap.width,
+            "height": tmap.height,
+            "plane": 0,
+        }
+        env_ctx = OSRSVecEnv(
+            1,
+            num_threads=1,
+            share_colmap=True,
+            max_ticks_per_episode=max(ticks + 10, 250),
+            base_seed=seed,
+        )
+
+    frames: List[Dict[str, Any]] = []
+    action_counts: Dict[str, int] = {name: 0 for name in VEC_ACTION_NAMES}
+    cum_reward = 0.0
+    total_xp_gained = 0.0
+    total_xp_drops = 0
+    total_deaths = 0
+    trail: List[List[int]] = []
+
+    with env_ctx as env:
+        obs_buf = env.reset(base_seed=seed)
+        init_snap = env.snapshot_world(0)
+        init_agent, init_npcs = _unpack_world_snapshot(init_snap)
+        prev_xp = init_agent["xp_total"]
+        prev_kills = init_agent["kills"]
+        initial_xp = prev_xp
+        trail.append([init_agent["x"], init_agent["y"]])
+        num_npcs = len(init_npcs)
+
+        for tick_num in range(1, ticks + 1):
+            obs_row = [float(obs_buf[d]) for d in range(FRS_VEC_OBS_DIM)]
+            mask_buf = env.action_masks()
+            mask_row = [int(mask_buf[a]) for a in range(ACT_COUNT)]
+
+            act_id, raw_probs = policy_obj.act(obs_row, action_mask=mask_row, deterministic=True)
+            act_id = int(act_id)
+            probs = [float(p) for p in raw_probs]
+            if len(probs) < ACT_COUNT:
+                probs.extend([0.0] * (ACT_COUNT - len(probs)))
+            probs = probs[:ACT_COUNT]
+            act_name = VEC_ACTION_NAMES[act_id] if 0 <= act_id < len(VEC_ACTION_NAMES) else f"ACT_{act_id}"
+            action_counts[act_name] = action_counts.get(act_name, 0) + 1
+
+            obs_buf, rew_buf, done_buf = env.step([act_id], steps=1, num_threads=1)
+            step_reward = float(rew_buf[0])
+            done_flag = bool(done_buf[0])
+            cum_reward += step_reward
+
+            snap = env.snapshot_world(0)
+            ag_now, npcs_now = _unpack_world_snapshot(snap)
+            num_npcs = max(num_npcs, len(npcs_now))
+
+            xp_delta = max(0.0, ag_now["xp_total"] - prev_xp)
+            kills_delta = max(0, ag_now["kills"] - prev_kills)
+            total_xp_gained += xp_delta
+            prev_xp = ag_now["xp_total"]
+            prev_kills = ag_now["kills"]
+
+            if not trail or trail[-1] != [ag_now["x"], ag_now["y"]]:
+                trail.append([ag_now["x"], ag_now["y"]])
+                if len(trail) > 24:
+                    trail = trail[-24:]
+
+            popups: List[Dict[str, Any]] = []
+            feed_events: List[Dict[str, Any]] = []
+            if xp_delta > 0.0:
+                total_xp_drops += 1
+                popups.append(
+                    {
+                        "kind": "xp",
+                        "x": ag_now["x"],
+                        "y": ag_now["y"],
+                        "text": f"+{xp_delta:g} XP",
+                        "actor_id": "policy_agent_0",
+                        "target_id": "",
+                    }
+                )
+                feed_events.append(
+                    {
+                        "tick": tick_num,
+                        "type": "XP_DROP",
+                        "text": f"policy_agent_0 +{xp_delta:g} XP via {act_name}",
+                    }
+                )
+            if kills_delta > 0:
+                total_deaths += kills_delta
+                popups.append(
+                    {
+                        "kind": "death",
+                        "x": ag_now["x"],
+                        "y": ag_now["y"],
+                        "text": "KO",
+                        "actor_id": "policy_agent_0",
+                        "target_id": "",
+                    }
+                )
+                feed_events.append(
+                    {
+                        "tick": tick_num,
+                        "type": "NPC_DEATH",
+                        "text": f"policy_agent_0 kill #{ag_now['kills']} (cum_rew={cum_reward:.2f})",
+                    }
+                )
+            if not feed_events and (tick_num == 1 or tick_num % 10 == 0 or done_flag):
+                feed_events.append(
+                    {
+                        "tick": tick_num,
+                        "type": "NPC_RESPAWN" if done_flag else "POLICY",
+                        "text": f"{act_name} (p={probs[act_id]:.2f}, rew={step_reward:+.3f}, cum={cum_reward:.2f})",
+                    }
+                )
+
+            # Compute LoS ray to nearest alive NPC
+            los_rays: List[Dict[str, Any]] = []
+            alive_npcs = [n for n in npcs_now if n["alive"]]
+            target_npc_label: Optional[str] = None
+            if alive_npcs:
+                nearest = min(
+                    alive_npcs,
+                    key=lambda n: (abs(n["x"] - ag_now["x"]) + abs(n["y"] - ag_now["y"]), n["id"]),
+                )
+                target_npc_label = nearest["id"]
+                clear = has_line_of_sight(tmap, (ag_now["x"], ag_now["y"]), (nearest["x"], nearest["y"]))
+                los_rays.append(
+                    {
+                        "from": [ag_now["x"], ag_now["y"]],
+                        "to": [nearest["x"], nearest["y"]],
+                        "clear": bool(clear),
+                        "agent_id": "policy_agent_0",
+                        "npc_id": nearest["id"],
+                    }
+                )
+
+            top_actions = sorted(
+                (
+                    {"action": VEC_ACTION_NAMES[i], "prob": round(probs[i], 4)}
+                    for i in range(ACT_COUNT)
+                ),
+                key=lambda item: item["prob"],
+                reverse=True,
+            )[:3]
+
+            gained_xp_now = round(max(0.0, ag_now["xp_total"] - initial_xp), 1)
+            frames.append(
+                {
+                    "tick": tick_num,
+                    "sim_time_ms": tick_num * TICK_MS,
+                    "agents": [
+                        {
+                            "id": "policy_agent_0",
+                            "x": ag_now["x"],
+                            "y": ag_now["y"],
+                            "kills": ag_now["kills"],
+                            "xp": gained_xp_now,
+                            "running": ag_now["running"],
+                            "target_id": target_npc_label,
+                            "path": list(trail) if len(trail) > 1 else [],
+                            "action_id": act_id,
+                            "action_name": act_name,
+                        }
+                    ],
+                    "npcs": npcs_now,
+                    "los_rays": los_rays,
+                    "popups": popups,
+                    "events": feed_events,
+                    "policy": {
+                        "action_id": act_id,
+                        "action_name": act_name,
+                        "probs": [round(p, 4) for p in probs],
+                        "top_actions": top_actions,
+                        "mask": mask_row,
+                        "step_reward": round(step_reward, 4),
+                        "cumulative_reward": round(cum_reward, 4),
+                        "xp_delta": round(xp_delta, 2),
+                        "kills": ag_now["kills"],
+                        "done": done_flag,
+                    },
+                }
+            )
+
+        final_kills = prev_kills
+
+    policy_meta["replay_summary"] = {
+        "ticks": ticks,
+        "cumulative_reward": round(cum_reward, 4),
+        "total_kills": final_kills,
+        "total_xp": round(total_xp_gained, 2),
+        "action_counts": action_counts,
+    }
+
+    return {
+        "schema_version": "freerunescape.viewer.v1",
+        "policy_meta": policy_meta,
+        "meta": {
+            **map_meta,
+            "seed": seed,
+            "ticks": ticks,
+            "tick_ms": TICK_MS,
+            "agents": 1,
+            "npcs": num_npcs,
+            "flag_stats": _summarize_grid_flags(tmap),
+            "episode_stats": {
+                "total_kills": final_kills,
+                "total_xp": round(total_xp_gained, 2),
+                "xp_drops": total_xp_drops,
+                "hitsplats": 0,
+                "deaths": total_deaths,
+                "respawns": 0,
+                "cumulative_reward": round(cum_reward, 4),
+            },
+            "policy_meta": policy_meta,
+        },
+        "grid": {
+            "width": tmap.width,
+            "height": tmap.height,
+            "flags": list(tmap._flags),
+        },
+        "frames": frames,
+    }
+
+
+def write_policy_replay_bundle(
+    out_path: str | Path,
+    policy: Any,
+    *,
+    ticks: int = 120,
+    region: Optional[Any] = None,
+    sqlite_path: Optional[str | Path] = None,
+    region_key: str = "50_50",
+    seed: int = 42,
+    title: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Record a trained policy rollout, write the HTML5 Canvas replay bundle, and return a ``freerunescape.twin.v1`` verdict."""
+    t0 = time.perf_counter()
+    target_path = Path(out_path)
+    target_path.parent.mkdir(parents=True, exist_ok=True)
+
+    episode = record_policy_replay(
+        policy,
+        ticks=ticks,
+        region=region,
+        sqlite_path=sqlite_path,
+        region_key=region_key,
+        seed=seed,
+    )
+    pm = episode["policy_meta"]
+    page_title = title or (
+        f"freerunescape-twin Policy Replay ({pm['algo'].upper()}/{pm['backend']}) — "
+        f"{episode['meta'].get('label', episode['meta'].get('region_key', 'arena'))}"
+    )
+    html = render_viewer_html(episode, title=page_title)
+    target_path.write_text(html, encoding="utf-8")
+
+    has_canvas = "<canvas" in html
+    has_payload_tag = 'id="frs-viewer-data"' in html
+    has_policy_panel = (
+        'id="policy-telemetry-card"' in html
+        and 'id="policy-reward-sparkline"' in html
+        and '"policy_meta":' in html
+    )
+    ext_matches = _EXTERNAL_URL_RE.findall(html)
+    zero_external_urls = len(ext_matches) == 0
+
+    diagnostics: List[Dict[str, Any]] = []
+    if not zero_external_urls:
+        diagnostics.append(
+            {
+                "code": "EXTERNAL_URL_DETECTED",
+                "severity": "error",
+                "field": "html",
+                "message": f"Self-contained policy viewer must contain zero external URLs; found {ext_matches[:3]}",
+            }
+        )
+    if not (has_canvas and has_payload_tag and has_policy_panel):
+        diagnostics.append(
+            {
+                "code": "POLICY_VIEWER_MALFORMED",
+                "severity": "error",
+                "field": "html",
+                "message": "Generated policy replay HTML missing canvas, payload tag, or policy telemetry panel",
+            }
+        )
+
+    passed = (
+        has_canvas
+        and has_payload_tag
+        and has_policy_panel
+        and zero_external_urls
+        and target_path.is_file()
+    )
+    eval_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+    meta = episode["meta"]
+    summary = pm["replay_summary"]
+
+    return {
+        "schema_version": "freerunescape.twin.v1",
+        "domain": "replay-policy",
+        "target": "osrs-twin-v04",
+        "workload": f"policy-replay-{pm['algo']}-{meta['region_key']}-{ticks}t",
+        "mock_mode": True,
+        "pass": passed,
+        "reward": 1.0 if passed else -1.0,
+        "fault_reason": None if passed else "; ".join(d["message"] for d in diagnostics),
+        "eval_ms": eval_ms,
+        "checks": {
+            "html_written": target_path.is_file(),
+            "has_canvas": has_canvas,
+            "has_embedded_payload": has_payload_tag,
+            "has_policy_telemetry": has_policy_panel,
+            "zero_external_urls": zero_external_urls,
+        },
+        "metrics": {
+            "out_path": str(target_path),
+            "bytes_written": len(html.encode("utf-8")),
+            "algo": pm["algo"],
+            "backend": pm["backend"],
+            "arch": pm["arch"],
+            "region_key": meta["region_key"],
+            "source": meta["source"],
+            "width": meta["width"],
+            "height": meta["height"],
+            "ticks": meta["ticks"],
+            "cumulative_reward": summary["cumulative_reward"],
+            "total_kills": summary["total_kills"],
+            "total_xp": summary["total_xp"],
+            "action_counts": summary["action_counts"],
+            "training_history_len": len(pm["training_history"]),
         },
         "diagnostics": diagnostics,
     }

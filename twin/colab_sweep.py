@@ -1,4 +1,4 @@
-"""Multi-Core Google Colab Scenario Sweep Runner & Quickstart Notebook Generator (v0.3).
+"""Multi-Core Google Colab Scenario Sweep Runner & Quickstart Notebook Generator (v0.4).
 
 Copyright 2026 FreeRuneScape Contributors
 SPDX-License-Identifier: Apache-2.0
@@ -15,6 +15,10 @@ or in restricted sandboxes) across three scenario families:
                          or real OpenRS2 SQLite regions
   3. ``world_graph``  -- Multi-region World-Graph routing sweeps across skill
                          brackets (F2P novice, F2P mid, P2P advanced + varbits)
+
+Optionally runs a live C11 pthreads ``OSRSVecEnv`` vectorized scale burst
+(``vec_envs > 0``) sharing one read-only 32-bit ``CollisionMap`` across
+hundreds to thousands of concurrent worlds.
 
 Pure Python 3 standard library + ``sim.*``; strictly offline (``mock_mode=1``).
 """
@@ -803,6 +807,74 @@ def _write_sweep_artifacts(out_dir: Path, results: Sequence[Dict[str, Any]]) -> 
     return jsonl_path, csv_path
 
 
+def _run_vec_env_burst(
+    *,
+    vec_envs: int,
+    ticks: int,
+    sqlite_path: Optional[Path],
+    regions: Optional[Sequence[str]],
+    seed: int,
+) -> Dict[str, Any]:
+    """Run a live C11 pthreads ``OSRSVecEnv`` throughput burst across ``vec_envs`` shared-map worlds."""
+    from sim.vec_env import ACT_ATTACK_NEAREST, OSRSVecEnv
+
+    num_envs = max(1, int(vec_envs))
+    burst_ticks = max(1, int(ticks))
+    threads = min(os.cpu_count() or 1, 8)
+    region_label = "default_arena_64x64"
+
+    env_ctx: Any
+    if sqlite_path is not None and hasattr(OSRSVecEnv, "from_region"):
+        rkey = str(regions[0]) if regions else "50_50"
+        region_obj = load_region_from_sqlite(sqlite_path, region_key=rkey)
+        region_label = f"{region_obj.region_key}({region_obj.label})"
+        env_ctx = OSRSVecEnv.from_region(
+            region_obj,
+            num_envs=num_envs,
+            num_threads=threads,
+            max_ticks_per_episode=max(burst_ticks + 10, 250),
+            base_seed=seed,
+        )
+    else:
+        env_ctx = OSRSVecEnv(
+            num_envs,
+            num_threads=threads,
+            share_colmap=True,
+            max_ticks_per_episode=max(burst_ticks + 10, 250),
+            base_seed=seed,
+        )
+
+    with env_ctx as vec:
+        vec.reset(base_seed=seed)
+        vec.set_constant_action(ACT_ATTACK_NEAREST)
+        t_start = time.perf_counter()
+        _, rew_buf, _ = vec.step(steps=burst_ticks, num_threads=threads)
+        elapsed_sec = max(time.perf_counter() - t_start, 1e-9)
+        total_reward = round(float(sum(rew_buf)), 4)
+        mem_bytes = int(vec.memory_bytes)
+        shared = bool(vec.uses_shared_colmap)
+
+    agent_ticks = num_envs * burst_ticks
+    agent_tps = round(agent_ticks / elapsed_sec, 1)
+    # 1x OSRS realtime = 1 tick / 0.6s -> speedup = tps * 0.6
+    realtime_x = round(agent_tps * 0.6, 1)
+
+    return {
+        "pass": True,
+        "vec_envs": num_envs,
+        "vec_env_ticks": burst_ticks,
+        "vec_env_threads": threads,
+        "vec_env_region": region_label,
+        "vec_env_shared_colmap": shared,
+        "vec_env_memory_bytes": mem_bytes,
+        "vec_env_agent_ticks": agent_ticks,
+        "vec_env_elapsed_ms": round(elapsed_sec * 1000.0, 4),
+        "vec_env_agent_ticks_per_sec": agent_tps,
+        "vec_env_realtime_speedup_x": realtime_x,
+        "vec_env_total_reward": total_reward,
+    }
+
+
 def run_parallel_sweep(
     *,
     workers: Optional[int] = None,
@@ -812,8 +884,9 @@ def run_parallel_sweep(
     regions: Optional[Sequence[str]] = None,
     out_dir: Optional[Path | str] = None,
     seed: int = 42,
+    vec_envs: int = 0,
 ) -> Dict[str, Any]:
-    """Run a multi-core deterministic scenario sweep across all 3 v0.3 families.
+    """Run a multi-core deterministic scenario sweep across all 3 families plus optional ``OSRSVecEnv`` burst.
 
     Returns a ``freerunescape.twin.v1`` verdict (``domain="sweep"``).
     """
@@ -822,6 +895,7 @@ def run_parallel_sweep(
     workers_req = cpu_default if workers is None else max(1, int(workers))
     sqlite_p = Path(sqlite_path) if sqlite_path is not None else None
     out_p = Path(out_dir) if out_dir is not None else None
+    vec_envs_req = max(0, int(vec_envs))
 
     tasks = _build_sweep_tasks(
         scenarios=scenarios,
@@ -850,6 +924,31 @@ def run_parallel_sweep(
         results = [_run_sweep_task(t) for t in tasks]
 
     results.sort(key=lambda r: int(r["scenario_id"]))
+
+    diagnostics: List[Dict[str, Any]] = []
+    vec_burst: Optional[Dict[str, Any]] = None
+    vec_burst_ok = True
+    if vec_envs_req > 0:
+        try:
+            vec_burst = _run_vec_env_burst(
+                vec_envs=vec_envs_req,
+                ticks=ticks,
+                sqlite_path=sqlite_p,
+                regions=regions,
+                seed=seed,
+            )
+            vec_burst_ok = bool(vec_burst.get("pass", False))
+        except Exception as exc:
+            vec_burst_ok = False
+            diagnostics.append(
+                {
+                    "code": "VEC_ENV_BURST_FAIL",
+                    "severity": "error",
+                    "field": "vec_envs",
+                    "message": f"C11 OSRSVecEnv burst failed: {exc}",
+                }
+            )
+
     wall_sec = max(time.perf_counter() - t0, 1e-9)
 
     total_scenarios = len(results)
@@ -888,7 +987,6 @@ def run_parallel_sweep(
         artifacts["jsonl_path"] = str(jsonl_path)
         artifacts["csv_path"] = str(csv_path)
 
-    diagnostics: List[Dict[str, Any]] = []
     for r in results:
         if not r["passed"]:
             diagnostics.append(
@@ -900,7 +998,7 @@ def run_parallel_sweep(
                 }
             )
 
-    all_pass = (passed_scenarios == total_scenarios) and (total_scenarios > 0)
+    all_pass = (passed_scenarios == total_scenarios) and (total_scenarios > 0) and vec_burst_ok
     if all_pass:
         avg_reward = sum(float(r["reward"]) for r in results) / float(total_scenarios)
         reward = round(max(0.05, min(1.0, avg_reward)), 4)
@@ -908,61 +1006,87 @@ def run_parallel_sweep(
     else:
         pass_ratio = passed_scenarios / float(max(1, total_scenarios))
         reward = round(-1.0 + 0.8 * pass_ratio, 4)
-        failed_names = [r["name"] for r in results if not r["passed"]][:5]
-        fault_reason = (
-            f"SWEEP_FAIL: {total_scenarios - passed_scenarios}/{total_scenarios} "
-            f"scenarios failed ({', '.join(failed_names)})"
-        )
+        failed_parts: List[str] = []
+        if passed_scenarios < total_scenarios:
+            failed_names = [r["name"] for r in results if not r["passed"]][:5]
+            failed_parts.append(
+                f"{total_scenarios - passed_scenarios}/{total_scenarios} scenarios failed ({', '.join(failed_names)})"
+            )
+        if not vec_burst_ok:
+            failed_parts.append("vec_env burst failed")
+        fault_reason = "SWEEP_FAIL: " + "; ".join(failed_parts)
 
     eval_ms = round(wall_sec * 1000.0, 4)
     c_loaded = load_c_kernel() is not None
 
+    checks: Dict[str, Any] = {
+        "all_scenarios_passed": (passed_scenarios == total_scenarios) and (total_scenarios > 0),
+        "c11_kernel_loaded": c_loaded,
+        "pvm_combat_passed": (
+            family_breakdown["pvm_combat"]["passed"]
+            == family_breakdown["pvm_combat"]["scenarios"]
+        ),
+        "safespot_nav_passed": (
+            family_breakdown["safespot_nav"]["passed"]
+            == family_breakdown["safespot_nav"]["scenarios"]
+        ),
+        "world_graph_passed": (
+            family_breakdown["world_graph"]["passed"]
+            == family_breakdown["world_graph"]["scenarios"]
+        ),
+        "safespots_verified": safespots_discovered > 0 or (
+            family_breakdown["safespot_nav"]["scenarios"] == 0
+        ),
+        "artifacts_written": out_p is not None,
+    }
+    metrics: Dict[str, Any] = {
+        "total_scenarios": total_scenarios,
+        "passed_scenarios": passed_scenarios,
+        "total_ticks": total_ticks,
+        "aggregate_ticks_per_sec": aggregate_ticks_per_sec,
+        "realtime_speedup_x": realtime_speedup_x,
+        "safespots_discovered": safespots_discovered,
+        "workers_requested": workers_req,
+        "workers_used": workers_used,
+        "execution_mode": execution_mode,
+        "seed": seed,
+        "sqlite_source": str(sqlite_p) if sqlite_p is not None else "synthetic_lumbridge_64x64",
+        "family_breakdown": family_breakdown,
+        "sample_safespots": sample_safespots,
+        "artifacts": artifacts,
+    }
+
+    if vec_envs_req > 0:
+        checks["vec_env_burst_passed"] = vec_burst_ok
+        if vec_burst is not None:
+            metrics["vec_envs"] = vec_burst["vec_envs"]
+            metrics["vec_env_ticks"] = vec_burst["vec_env_ticks"]
+            metrics["vec_env_threads"] = vec_burst["vec_env_threads"]
+            metrics["vec_env_region"] = vec_burst["vec_env_region"]
+            metrics["vec_env_shared_colmap"] = vec_burst["vec_env_shared_colmap"]
+            metrics["vec_env_memory_bytes"] = vec_burst["vec_env_memory_bytes"]
+            metrics["vec_env_agent_ticks"] = vec_burst["vec_env_agent_ticks"]
+            metrics["vec_env_elapsed_ms"] = vec_burst["vec_env_elapsed_ms"]
+            metrics["vec_env_agent_ticks_per_sec"] = vec_burst["vec_env_agent_ticks_per_sec"]
+            metrics["vec_env_realtime_speedup_x"] = vec_burst["vec_env_realtime_speedup_x"]
+            metrics["vec_env_total_reward"] = vec_burst["vec_env_total_reward"]
+
     return {
         "schema_version": SCHEMA_VERSION,
         "domain": "sweep",
-        "target": "osrs-twin-v03",
-        "workload": f"colab-multi-core-sweep-{total_scenarios}x{ticks}t",
+        "target": "osrs-twin-v04" if vec_envs_req > 0 else "osrs-twin-v03",
+        "workload": (
+            f"colab-multi-core-sweep-{total_scenarios}x{ticks}t-vec{vec_envs_req}"
+            if vec_envs_req > 0
+            else f"colab-multi-core-sweep-{total_scenarios}x{ticks}t"
+        ),
         "mock_mode": True,
         "pass": all_pass,
         "reward": reward,
         "fault_reason": fault_reason,
         "eval_ms": eval_ms,
-        "checks": {
-            "all_scenarios_passed": all_pass,
-            "c11_kernel_loaded": c_loaded,
-            "pvm_combat_passed": (
-                family_breakdown["pvm_combat"]["passed"]
-                == family_breakdown["pvm_combat"]["scenarios"]
-            ),
-            "safespot_nav_passed": (
-                family_breakdown["safespot_nav"]["passed"]
-                == family_breakdown["safespot_nav"]["scenarios"]
-            ),
-            "world_graph_passed": (
-                family_breakdown["world_graph"]["passed"]
-                == family_breakdown["world_graph"]["scenarios"]
-            ),
-            "safespots_verified": safespots_discovered > 0 or (
-                family_breakdown["safespot_nav"]["scenarios"] == 0
-            ),
-            "artifacts_written": out_p is not None,
-        },
-        "metrics": {
-            "total_scenarios": total_scenarios,
-            "passed_scenarios": passed_scenarios,
-            "total_ticks": total_ticks,
-            "aggregate_ticks_per_sec": aggregate_ticks_per_sec,
-            "realtime_speedup_x": realtime_speedup_x,
-            "safespots_discovered": safespots_discovered,
-            "workers_requested": workers_req,
-            "workers_used": workers_used,
-            "execution_mode": execution_mode,
-            "seed": seed,
-            "sqlite_source": str(sqlite_p) if sqlite_p is not None else "synthetic_lumbridge_64x64",
-            "family_breakdown": family_breakdown,
-            "sample_safespots": sample_safespots,
-            "artifacts": artifacts,
-        },
+        "checks": checks,
+        "metrics": metrics,
         "diagnostics": diagnostics,
     }
 
@@ -1005,6 +1129,9 @@ def emit_colab_notebook(
       3. Running a multi-core ``twin/freerunescape-twin sweep --workers 4 --scenarios 64``
       4. Rendering & displaying the interactive 2D HTML5 Canvas viewer inline via
          ``IPython.display.HTML('<iframe srcdoc=...>')``
+      5. Training a real vectorized PPO policy on C11 ``OSRSVecEnv`` via
+         ``twin/freerunescape-twin train-rl --algo ppo --envs 512 --updates 20 --render-replay /tmp/trained_replay.html``
+         and displaying the trained policy replay inline via ``IPython.display.HTML('<iframe srcdoc=...>')``
     """
     target = Path(out_path)
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -1012,13 +1139,14 @@ def emit_colab_notebook(
     cells = [
         _md_cell(
             [
-                "# FreeRuneScape Digital Twin v0.3 — Google Colab Quickstart",
+                "# FreeRuneScape Digital Twin v0.4 — Google Colab Quickstart",
                 "",
                 "Clean-room Apache-2.0 OSRS digital twin, C11/C++17 collision & 600 ms tick kernel,",
-                "PvM combat triangle evaluator, multi-region world-graph router, multi-core scenario",
-                "sweep runner, and interactive 2D HTML5 Canvas replay viewer.",
+                "zero-copy batched pthreads ``OSRSVecEnv``, vectorized PPO/GRPO RL trainer, PvM combat",
+                "triangle evaluator, multi-region world-graph router, multi-core scenario sweep runner,",
+                "and interactive 2D HTML5 Canvas trained-policy replay viewer.",
                 "",
-                "- **Zero external Python dependencies** (Python 3 standard library + C11 shared kernel)",
+                "- **Zero required Python dependencies** (Python 3 stdlib + C11 shared kernel; auto-accelerates with PyTorch/NumPy when present)",
                 "- **Strictly offline (`mock_mode=1`)** with zero proprietary game assets",
             ],
             "frs-intro-md",
@@ -1133,6 +1261,54 @@ def emit_colab_notebook(
             ],
             "frs-viewer-code",
         ),
+        _md_cell(
+            [
+                "## 5. Train a Vectorized PPO Policy (`train-rl`) & Watch Trained Replay Inline",
+                "",
+                "Trains a real PPO policy across 512 concurrent C11 pthreads `OSRSVecEnv` worlds",
+                "(auto-selecting PyTorch GPU/CPU, NumPy, or pure-stdlib backend), renders the",
+                "self-contained 2D HTML5 Canvas policy telemetry viewer (`/tmp/trained_replay.html`),",
+                "and displays it inline inside Colab.",
+            ],
+            "frs-train-rl-md",
+        ),
+        _code_cell(
+            [
+                "import html, json, pathlib, subprocess",
+                "from IPython.display import HTML, display",
+                "",
+                "REPLAY_HTML_PATH = pathlib.Path('/tmp/trained_replay.html')",
+                "proc = subprocess.run(",
+                "    [",
+                "        './twin/freerunescape-twin', 'train-rl',",
+                "        '--algo', 'ppo',",
+                "        '--envs', '512',",
+                "        '--updates', '20',",
+                "        '--render-replay', str(REPLAY_HTML_PATH),",
+                "        '--json',",
+                "    ],",
+                "    capture_output=True,",
+                "    text=True,",
+                "    check=True,",
+                ")",
+                "rl_verdict = json.loads(proc.stdout)",
+                "rm = rl_verdict['metrics']",
+                "print(f\"PASS={rl_verdict['pass']} | algo={rm['algo']} | backend={rm['backend']} \"",
+                "      f\"| reward {rm['initial_eval_reward']:.3f} -> {rm['final_eval_reward']:.3f} \"",
+                "      f\"(+{rm['reward_gain']:.3f}) | throughput={rm['env_steps_per_sec']:,.0f} steps/s \"",
+                "      f\"({rm['realtime_speedup_x']:,.0f}x realtime)\")",
+                "",
+                "raw_replay = REPLAY_HTML_PATH.read_text(encoding='utf-8')",
+                "escaped_replay = html.escape(raw_replay, quote=True)",
+                "replay_iframe = (",
+                "    '<iframe srcdoc=\"' + escaped_replay + '\" '",
+                "    'style=\"width:100%;height:780px;border:1px solid #30363d;border-radius:8px;\" '",
+                "    'sandbox=\"allow-scripts\"></iframe>'",
+                ")",
+                "display(HTML(replay_iframe))",
+            ],
+            "frs-train-rl-code",
+        ),
     ]
 
     notebook: Dict[str, Any] = {
@@ -1140,7 +1316,7 @@ def emit_colab_notebook(
         "nbformat_minor": 5,
         "metadata": {
             "colab": {
-                "name": "freerunescape_twin_v03_quickstart.ipynb",
+                "name": "freerunescape_twin_v04_quickstart.ipynb",
                 "provenance": [],
             },
             "kernelspec": {
