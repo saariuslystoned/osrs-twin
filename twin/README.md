@@ -1,8 +1,8 @@
 # FreeRuneScape Digital Twin CLI (`twin/`)
 
-Unified offline verifier, benchmark runner, HAL layout checker, trace emitter, RL/GRPO + Copilot evaluator, live telemetry parity bridge, PvM combat triangle evaluator, multi-core Google Colab sweep runner, and interactive 2D HTML5 Canvas replay viewer (`v0.3`, `schema_version: "freerunescape.twin.v1"`).
+Unified offline verifier, benchmark runner, HAL layout checker, trace emitter, vectorized PPO/GRPO RL trainer, RL/GRPO + Copilot evaluator, live telemetry parity bridge, PvM combat triangle evaluator, multi-core Google Colab sweep runner, and interactive 2D HTML5 Canvas trained-policy replay viewer (`v0.4`, `schema_version: "freerunescape.twin.v1"`).
 
-- **Zero external dependencies:** Python 3 standard library only (`ctypes` accelerates via `build/libfreerunescape.frslib` when compiled, with graceful fallback).
+- **Zero required external dependencies:** Python 3 standard library + `ctypes` C11 shared library (`build/libfreerunescape.frslib`); `train-rl` automatically uses PyTorch or NumPy when installed and falls back cleanly to pure stdlib.
 - **100% offline (`mock_mode=1` default):** zero network calls, zero live game interaction, zero proprietary assets.
 - **Structured verdicts:** every `--json` output conforms to [REWARD-SCHEMA.json](REWARD-SCHEMA.json) (`freerunescape.twin.v1`).
 
@@ -41,14 +41,24 @@ Unified offline verifier, benchmark runner, HAL layout checker, trace emitter, R
 ./twin/freerunescape-twin pvm-eval --seed 42
 ./twin/freerunescape-twin pvm-eval --seed 42 --json
 
-# 9. Run multi-core Google Colab scenario sweep + emit nbformat v4 Quickstart notebook
+# 9. Run multi-core Google Colab scenario sweep (+ optional C11 OSRSVecEnv scale burst & .ipynb notebook)
 ./twin/freerunescape-twin sweep --workers 4 --scenarios 24 --ticks 120 --out-dir /tmp/freerunescape-sweep
-./twin/freerunescape-twin sweep --workers 4 --scenarios 64 --emit-notebook /tmp/freerunescape-colab.ipynb --json
+./twin/freerunescape-twin sweep --workers 4 --scenarios 64 --vec-envs 512 --emit-notebook /tmp/freerunescape-colab.ipynb --json
 
-# 10. Validate any emitted verdict JSON/JSONL against REWARD-SCHEMA.json
+# 10. Train a vectorized PPO or GRPO RL policy on C11 OSRSVecEnv & render trained policy replay
+./twin/freerunescape-twin train-rl --algo ppo --backend auto --envs 128 --updates 20 --horizon 32 \
+  --save-policy /tmp/freerunescape-rl/policy.json --render-replay /tmp/freerunescape-rl/trained_replay.html
+./twin/freerunescape-twin train-rl --algo grpo --backend stdlib --envs 32 --updates 15 --horizon 24 --json
+
+# 11. Replay any saved freerunescape.policy.v1 checkpoint in the 2D HTML5 Canvas Policy Telemetry Viewer
+./twin/freerunescape-twin replay-policy --policy /tmp/freerunescape-rl/policy.json --ticks 120 \
+  --out /tmp/freerunescape-rl/trained_replay.html --json
+
+# 12. Validate any emitted verdict JSON/JSONL against REWARD-SCHEMA.json
 ./twin/freerunescape-twin self-test --json | ./twin/freerunescape-twin validate-verdict -
 ./twin/freerunescape-twin pvm-eval --json | ./twin/freerunescape-twin validate-verdict -
-./twin/freerunescape-twin sweep --workers 2 --scenarios 12 --json | ./twin/freerunescape-twin validate-verdict -
+./twin/freerunescape-twin sweep --workers 2 --scenarios 12 --vec-envs 64 --json | ./twin/freerunescape-twin validate-verdict -
+./twin/freerunescape-twin train-rl --backend stdlib --envs 32 --updates 15 --horizon 24 --json | ./twin/freerunescape-twin validate-verdict -
 ```
 
 ## 7-Pillar `self-test` Coverage
@@ -62,6 +72,12 @@ Unified offline verifier, benchmark runner, HAL layout checker, trace emitter, R
 | 5 | `js5_cs2_decoders` | Clean-room JS5 container / SQLCache / Archive 2,3,5,7 / Archive 12 CS2 decode & symbolic decompile |
 | 6 | `lua_sdk_watchdog` | 65 Lua events, 39 triggers, `Persistence.db` in-memory mock, `1000 ms` execution watchdog |
 | 7 | `trace_emitter_parity` | Dink JSONL, WikiSync JSON, and `freerunescape.observer.v1` JSONL generation + schema & combat XP parity |
+
+## v0.4 Additions
+
+- **`train-rl` (`sim/rl_train.py`):** Vectorized PPO & GRPO trainer over C11 pthreads `OSRSVecEnv` (`frs_vec_env_t`) with legal action masking (`frs_vec_env_get_action_masks`) and automatic `torch` (MPS/CUDA/CPU) / `numpy` / pure-`stdlib` backend selection. Saves portable `freerunescape.policy.v1` JSON checkpoints and optionally renders a trained-policy 2D HTML5 Canvas replay (`--render-replay`, `domain: "train-rl"`, `target: "osrs-twin-v04"`).
+- **`replay-policy` (`twin/viewer.py`):** Runs any `freerunescape.policy.v1` checkpoint deterministically tick-by-tick on `OSRSVecEnv` (default arena, synthetic Lumbridge `--region 50_50`, or OpenRS2 SQLite `--sqlite`), recording `snapshot_world(0)` entities, LoS rays, chosen action names, per-action probabilities, cumulative reward, XP deltas, and kills into a self-contained zero-CDN HTML5 Canvas bundle featuring the **Policy Telemetry Panel** (live action probability bars + SVG RL training reward curve sparkline; `domain: "replay-policy"`, `target: "osrs-twin-v04"`).
+- **`sweep --vec-envs N` & Colab RL Cell (`twin/colab_sweep.py`):** Runs a live C11 pthreads `OSRSVecEnv` shared-map scale burst inside `sweep` reporting `vec_env_agent_ticks_per_sec` & `vec_env_realtime_speedup_x`, and adds a dedicated v0.4 Colab Quickstart notebook cell that runs `train-rl --algo ppo --envs 512 --updates 20 --render-replay /tmp/trained_replay.html` and embeds the replay inline via `IPython.display.HTML('<iframe srcdoc=...>')`.
 
 ## v0.3 Additions
 

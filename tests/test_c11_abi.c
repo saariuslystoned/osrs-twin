@@ -19,9 +19,9 @@
  * Compile-Time ABI _Static_assert Checks
  * ========================================================================= */
 
-/* Compile-time API version check (v0.3) */
+/* Compile-time API version check (v0.4) */
 _Static_assert(FRS_API_VERSION_MAJOR == 0u, "FRS_API_VERSION_MAJOR must be 0");
-_Static_assert(FRS_API_VERSION_MINOR == 3u, "FRS_API_VERSION_MINOR must be 3");
+_Static_assert(FRS_API_VERSION_MINOR == 4u, "FRS_API_VERSION_MINOR must be 4");
 
 #if defined(__LP64__) || defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__)
 _Static_assert(sizeof(frs_rt7_functor_t) == 0xC0u, "frs_rt7_functor_t size must be 0xC0 (192 B)");
@@ -705,6 +705,175 @@ static void test_world_graph_router(void) {
   frs_wgraph_destroy(g);
 }
 
+static void test_vec_env_v04_batch_rl(void) {
+  const uint32_t N = 64u;
+  const uint32_t H = 16u;
+
+  /* 1. Argument validation on NULL handles / buffers */
+  CHECK(frs_vec_env_get_action_masks(NULL, NULL) == FRS_ERR_INVALID_ARG,
+        "get_action_masks NULL vec/out rejected");
+  CHECK(frs_vec_env_rollout_linear_policy(NULL, NULL, NULL, 1u, NULL, NULL, NULL, NULL, 1u) ==
+            FRS_ERR_INVALID_ARG,
+        "rollout_linear_policy NULL vec rejected");
+  CHECK(frs_vec_env_snapshot_world(NULL, 0u, NULL, NULL, 0u, NULL) == FRS_ERR_INVALID_ARG,
+        "snapshot_world NULL vec rejected");
+
+  /* 2. Action masks & snapshot_world on default 64-world shared-map arena */
+  frs_vec_config_t cfg1 = frs_vec_config_default(N);
+  cfg1.num_threads = 1u;
+  cfg1.base_seed = 4242ULL;
+  cfg1.max_ticks_per_episode = 100u;
+
+  frs_vec_env_t* v1 = frs_vec_env_create(&cfg1, NULL);
+  CHECK(v1 != NULL, "vec_env create (1 thread)");
+  CHECK(frs_vec_env_reset(v1, 4242ULL, NULL) == FRS_OK, "vec_env reset (1 thread)");
+  CHECK(frs_vec_env_get_action_masks(v1, NULL) == FRS_ERR_INVALID_ARG,
+        "get_action_masks NULL out_masks rejected");
+
+  uint8_t masks[64u * FRS_VEC_ACT_COUNT];
+  memset(masks, 0xFF, sizeof(masks));
+  CHECK(frs_vec_env_get_action_masks(v1, masks) == FRS_OK, "get_action_masks OK");
+  for (uint32_t i = 0u; i < N; ++i) {
+    const uint8_t* m = masks + (size_t)i * FRS_VEC_ACT_COUNT;
+    CHECK(m[FRS_VEC_ACT_NOOP] == 1u, "NOOP always legal");
+    CHECK(m[FRS_VEC_ACT_ATTACK_NEAREST] == 1u, "ATTACK_NEAREST legal when NPCs alive");
+    for (uint32_t a = 0u; a < (uint32_t)FRS_VEC_ACT_COUNT; ++a) {
+      CHECK(m[a] == 0u || m[a] == 1u, "action mask entries must be boolean 0/1");
+    }
+  }
+
+  /* snapshot_world checks */
+  frs_agent_state_t snap_agent;
+  frs_npc_state_t snap_npcs[8];
+  uint32_t snap_npc_count = 0u;
+  memset(&snap_agent, 0, sizeof(snap_agent));
+  memset(snap_npcs, 0, sizeof(snap_npcs));
+  CHECK(frs_vec_env_snapshot_world(v1, N, &snap_agent, snap_npcs, 8u, &snap_npc_count) == FRS_ERR_OOB,
+        "snapshot_world OOB env_idx rejected");
+  CHECK(frs_vec_env_snapshot_world(v1, 0u, &snap_agent, snap_npcs, 8u, &snap_npc_count) == FRS_OK,
+        "snapshot_world env 0 OK");
+  CHECK(snap_agent.pos.x == 8 && snap_agent.pos.y == 8, "snapshot_world default agent spawn (8,8)");
+  CHECK(snap_npc_count == cfg1.npcs_per_env, "snapshot_world returns all NPCs");
+  CHECK(snap_npcs[0].alive == 1 && snap_npcs[0].hp > 0, "snapshot_world NPC 0 alive with HP");
+
+  /* 3. Linear policy rollout determinism across 1 vs 4 threads */
+  float weights[FRS_VEC_ACT_COUNT * FRS_VEC_OBS_DIM];
+  float bias[FRS_VEC_ACT_COUNT];
+  memset(weights, 0, sizeof(weights));
+  memset(bias, 0, sizeof(bias));
+  /* Bias toward attacking nearest NPC + moving toward dx/dy */
+  weights[FRS_VEC_ACT_WALK_E * FRS_VEC_OBS_DIM + 5u] = 0.25f;
+  weights[FRS_VEC_ACT_WALK_W * FRS_VEC_OBS_DIM + 5u] = -0.25f;
+  weights[FRS_VEC_ACT_WALK_N * FRS_VEC_OBS_DIM + 6u] = 0.25f;
+  weights[FRS_VEC_ACT_WALK_S * FRS_VEC_OBS_DIM + 6u] = -0.25f;
+  weights[FRS_VEC_ACT_ATTACK_NEAREST * FRS_VEC_OBS_DIM + 8u] = 1.5f;
+  bias[FRS_VEC_ACT_ATTACK_NEAREST] = 0.5f;
+
+  CHECK(frs_vec_env_rollout_linear_policy(v1, NULL, bias, H, NULL, NULL, NULL, NULL, 1u) ==
+            FRS_ERR_INVALID_ARG,
+        "rollout_linear_policy NULL weights rejected");
+  CHECK(frs_vec_env_rollout_linear_policy(v1, weights, NULL, H, NULL, NULL, NULL, NULL, 1u) ==
+            FRS_ERR_INVALID_ARG,
+        "rollout_linear_policy NULL bias rejected");
+  CHECK(frs_vec_env_rollout_linear_policy(v1, weights, bias, 0u, NULL, NULL, NULL, NULL, 1u) ==
+            FRS_ERR_INVALID_ARG,
+        "rollout_linear_policy horizon==0 rejected");
+
+  const size_t total_steps = (size_t)H * (size_t)N;
+  float* obs1 = (float*)calloc(total_steps * FRS_VEC_OBS_DIM, sizeof(float));
+  float* obs4 = (float*)calloc(total_steps * FRS_VEC_OBS_DIM, sizeof(float));
+  int32_t* act1 = (int32_t*)calloc(total_steps, sizeof(int32_t));
+  int32_t* act4 = (int32_t*)calloc(total_steps, sizeof(int32_t));
+  float* rew1 = (float*)calloc(total_steps, sizeof(float));
+  float* rew4 = (float*)calloc(total_steps, sizeof(float));
+  uint8_t* done1 = (uint8_t*)calloc(total_steps, sizeof(uint8_t));
+  uint8_t* done4 = (uint8_t*)calloc(total_steps, sizeof(uint8_t));
+  CHECK(obs1 && obs4 && act1 && act4 && rew1 && rew4 && done1 && done4, "allocate rollout buffers");
+
+  frs_vec_config_t cfg4 = cfg1;
+  cfg4.num_threads = 4u;
+  frs_vec_env_t* v4 = frs_vec_env_create(&cfg4, NULL);
+  CHECK(v4 != NULL, "vec_env create (4 threads)");
+  CHECK(frs_vec_env_reset(v4, 4242ULL, NULL) == FRS_OK, "vec_env reset (4 threads)");
+
+  CHECK(frs_vec_env_rollout_linear_policy(v1, weights, bias, H, obs1, act1, rew1, done1, 1u) == FRS_OK,
+        "rollout_linear_policy 1-thread OK");
+  CHECK(frs_vec_env_rollout_linear_policy(v4, weights, bias, H, obs4, act4, rew4, done4, 4u) == FRS_OK,
+        "rollout_linear_policy 4-thread OK");
+
+  CHECK(memcmp(obs1, obs4, total_steps * FRS_VEC_OBS_DIM * sizeof(float)) == 0,
+        "rollout obs_traj bit-exact across 1 vs 4 threads");
+  CHECK(memcmp(act1, act4, total_steps * sizeof(int32_t)) == 0,
+        "rollout act_traj bit-exact across 1 vs 4 threads");
+  CHECK(memcmp(rew1, rew4, total_steps * sizeof(float)) == 0,
+        "rollout rew_traj bit-exact across 1 vs 4 threads");
+  CHECK(memcmp(done1, done4, total_steps * sizeof(uint8_t)) == 0,
+        "rollout done_traj bit-exact across 1 vs 4 threads");
+
+  /* Also allow NULL optional trajectory pointers */
+  CHECK(frs_vec_env_rollout_linear_policy(v1, weights, bias, 4u, NULL, NULL, NULL, NULL, 1u) == FRS_OK,
+        "rollout_linear_policy with NULL outputs OK");
+
+  double total_rew = 0.0;
+  for (size_t k = 0u; k < total_steps; ++k) {
+    CHECK(act1[k] >= 0 && act1[k] < (int32_t)FRS_VEC_ACT_COUNT, "rollout action in range");
+    total_rew += (double)rew1[k];
+  }
+  CHECK(total_rew > 0.0, "attack-biased linear policy earns positive combat reward");
+
+  /* 4. Legal action mask compliance: wall off West of (8,8) and strongly bias WALK_W */
+  frs_collision_map_t* walled = frs_colmap_create(16u, 16u);
+  CHECK(walled != NULL, "create walled 16x16 map");
+  CHECK(frs_colmap_add_cardinal_wall(walled, 8, 8, 'W', 1) == FRS_OK, "add wall W of (8,8)");
+
+  frs_vec_config_t wcfg = frs_vec_config_default(4u);
+  wcfg.num_threads = 1u;
+  wcfg.enable_npc_wander = 0;
+  wcfg.base_seed = 99ULL;
+  frs_vec_env_t* vw = frs_vec_env_create(&wcfg, walled);
+  CHECK(vw != NULL, "vec_env with walled external shared map");
+  CHECK(frs_vec_env_reset(vw, 99ULL, NULL) == FRS_OK, "reset walled vec_env");
+
+  uint8_t wmasks[4u * FRS_VEC_ACT_COUNT];
+  CHECK(frs_vec_env_get_action_masks(vw, wmasks) == FRS_OK, "walled action masks OK");
+  for (uint32_t i = 0u; i < 4u; ++i) {
+    CHECK(wmasks[i * FRS_VEC_ACT_COUNT + FRS_VEC_ACT_WALK_W] == 0u,
+          "WALK_W masked out by West wall at (8,8)");
+    CHECK(wmasks[i * FRS_VEC_ACT_COUNT + FRS_VEC_ACT_NOOP] == 1u, "NOOP remains legal");
+  }
+
+  float mask_weights[FRS_VEC_ACT_COUNT * FRS_VEC_OBS_DIM];
+  float mask_bias[FRS_VEC_ACT_COUNT];
+  memset(mask_weights, 0, sizeof(mask_weights));
+  memset(mask_bias, 0, sizeof(mask_bias));
+  mask_bias[FRS_VEC_ACT_WALK_W] = 1000.0f; /* illegal at (8,8) */
+  mask_bias[FRS_VEC_ACT_NOOP] = 1.0f;      /* highest legal action */
+
+  int32_t wacts[4];
+  CHECK(frs_vec_env_rollout_linear_policy(vw, mask_weights, mask_bias, 1u, NULL, wacts, NULL, NULL, 1u) ==
+            FRS_OK,
+        "masked rollout OK");
+  for (uint32_t i = 0u; i < 4u; ++i) {
+    CHECK(wacts[i] != (int32_t)FRS_VEC_ACT_WALK_W,
+          "rollout_linear_policy never selects masked-out WALK_W");
+    CHECK(wacts[i] == (int32_t)FRS_VEC_ACT_NOOP,
+          "rollout_linear_policy falls back to highest legal action (NOOP)");
+  }
+
+  free(obs1);
+  free(obs4);
+  free(act1);
+  free(act4);
+  free(rew1);
+  free(rew4);
+  free(done1);
+  free(done4);
+  frs_vec_env_destroy(vw);
+  frs_colmap_destroy(walled);
+  frs_vec_env_destroy(v1);
+  frs_vec_env_destroy(v4);
+}
+
 int main(void) {
   test_defaults_and_hashes();
   test_ge_tax();
@@ -714,6 +883,7 @@ int main(void) {
   test_world_combat_and_respawn();
   test_pvm_combat_triangle();
   test_world_graph_router();
+  test_vec_env_v04_batch_rl();
   printf("[PASS] test_c11_abi: %d runtime checks + all compile-time _Static_asserts verified\n",
          g_checks_run);
   return 0;

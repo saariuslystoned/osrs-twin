@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """
-freerunescape-twin — Unified Clean-Room Digital Twin CLI (v0.3)
+freerunescape-twin — Unified Clean-Room Digital Twin CLI (v0.4)
 
 Copyright 2026 FreeRuneScape Contributors
 SPDX-License-Identifier: Apache-2.0
 
-Offline verifier, benchmark runner, HAL/UBO layout checker, and trace emitter
+Offline verifier, benchmark runner, HAL/UBO layout checker, trace emitter,
+vectorized PPO/GRPO RL trainer, and trained-policy 2D HTML5 Canvas replay viewer
 spanning the C11/C++17 kernel, collision/tick simulator, JS5/CS2 decoders,
 Lua plugin SDK mock, and Dink/WikiSync/observer trace pipelines.
 
 All JSON verdicts conform to twin/REWARD-SCHEMA.json (freerunescape.twin.v1).
-Zero external dependencies (Python 3 stdlib only). Strictly offline (mock_mode=1).
+Zero required external dependencies (Python 3 stdlib; auto-accelerates with PyTorch/NumPy).
+Strictly offline (mock_mode=1).
 """
 
 from __future__ import annotations
@@ -74,6 +76,8 @@ VALID_DOMAINS = {
     "render-viewer",
     "pvm-eval",
     "sweep",
+    "train-rl",
+    "replay-policy",
     "collision",
     "combat",
     "decoders",
@@ -88,6 +92,7 @@ VALID_TARGETS = {
     "osrs-twin-v01",
     "osrs-twin-v02",
     "osrs-twin-v03",
+    "osrs-twin-v04",
 }
 
 DINK_EVENT_TYPES = {
@@ -2397,6 +2402,7 @@ def run_sweep(
     out_dir: Optional[Path] = None,
     emit_notebook: Optional[Path] = None,
     seed: int = 42,
+    vec_envs: int = 0,
 ) -> Dict[str, Any]:
     """Run multi-core Colab scenario sweep & optional notebook emission via ``twin.colab_sweep``."""
     from twin.colab_sweep import emit_colab_notebook, run_parallel_sweep
@@ -2408,12 +2414,143 @@ def run_sweep(
         sqlite_path=sqlite_path,
         out_dir=out_dir,
         seed=seed,
+        vec_envs=vec_envs,
     )
     if emit_notebook is not None:
         nb_path = emit_colab_notebook(emit_notebook)
         verdict.setdefault("checks", {})["notebook_emitted"] = nb_path.is_file()
         verdict.setdefault("metrics", {}).setdefault("artifacts", {})["notebook_path"] = str(nb_path)
 
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
+# =============================================================================
+# Subcommands v0.4: train-rl, replay-policy
+# =============================================================================
+
+
+def _resolve_v04_region(
+    sqlite_path: Optional[Path],
+    region_key: Optional[str],
+) -> Tuple[Optional[Any], str]:
+    """Resolve optional ``RegionData`` for v0.4 ``train-rl`` / ``replay-policy``."""
+    if sqlite_path is not None:
+        from sim.region_loader import load_region_from_sqlite
+
+        rk = region_key or "50_50"
+        return load_region_from_sqlite(sqlite_path, region_key=rk), rk
+    if region_key is not None:
+        from sim.region_loader import build_mock_lumbridge_region
+
+        return build_mock_lumbridge_region(), region_key
+    return None, "50_50"
+
+
+def run_train_rl(
+    *,
+    algo: str = "ppo",
+    backend: str = "auto",
+    envs: int = 128,
+    updates: int = 20,
+    horizon: int = 32,
+    sqlite_path: Optional[Path] = None,
+    region: Optional[str] = None,
+    save_policy: Optional[Path] = None,
+    render_replay: Optional[Path] = None,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Train a vectorized PPO or GRPO RL policy on C11 ``OSRSVecEnv`` via ``sim.rl_train``."""
+    from sim.rl_train import train_rl_policy
+
+    region_obj, rk = _resolve_v04_region(sqlite_path, region)
+
+    tmp_dir_ctx: Optional[tempfile.TemporaryDirectory[str]] = None
+    effective_save_path = save_policy
+    if render_replay is not None and effective_save_path is None:
+        tmp_dir_ctx = tempfile.TemporaryDirectory(prefix="frs_train_rl_policy_")
+        effective_save_path = Path(tmp_dir_ctx.name) / "trained_policy.json"
+
+    try:
+        verdict = train_rl_policy(
+            algo=algo,
+            backend=backend,
+            num_envs=max(1, int(envs)),
+            updates=max(1, int(updates)),
+            horizon=max(1, int(horizon)),
+            seed=int(seed),
+            region=region_obj,
+            sqlite_path=sqlite_path,
+            region_key=rk,
+            save_policy_path=effective_save_path,
+        )
+
+        # Ensure verdict stays strictly JSON-serializable if trainer attached a live object
+        live_policy = verdict.pop("policy", None)
+
+        if render_replay is not None:
+            from twin.viewer import write_policy_replay_bundle
+
+            replay_source = live_policy if live_policy is not None else effective_save_path
+            replay_verdict = write_policy_replay_bundle(
+                out_path=render_replay,
+                policy=replay_source,
+                ticks=120,
+                region=region_obj,
+                sqlite_path=sqlite_path if region_obj is None else None,
+                region_key=rk,
+                seed=int(seed),
+            )
+            rm = replay_verdict.get("metrics", {})
+            verdict.setdefault("checks", {})["replay_rendered"] = bool(replay_verdict.get("pass"))
+            verdict.setdefault("metrics", {})["replay_path"] = rm.get("out_path", str(render_replay))
+            verdict["metrics"]["replay_bytes"] = rm.get("bytes_written", 0)
+            verdict["metrics"]["replay_cumulative_reward"] = rm.get("cumulative_reward", 0.0)
+            verdict["metrics"]["replay_kills"] = rm.get("total_kills", 0)
+            if not replay_verdict.get("pass"):
+                verdict["pass"] = False
+                verdict["fault_reason"] = (
+                    f"{verdict.get('fault_reason') or ''} replay_error={replay_verdict.get('fault_reason')}"
+                ).strip()
+
+        if save_policy is None and verdict.get("metrics", {}).get("policy_path") == str(effective_save_path):
+            verdict["metrics"]["policy_path"] = None
+    finally:
+        if tmp_dir_ctx is not None:
+            tmp_dir_ctx.cleanup()
+
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
+def run_replay_policy(
+    *,
+    policy_path: Path,
+    ticks: int = 120,
+    sqlite_path: Optional[Path] = None,
+    region: Optional[str] = None,
+    out_path: Path = Path("/tmp/freerunescape-rl/trained_replay.html"),
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Render a trained policy checkpoint into a self-contained HTML5 Canvas 2D replay bundle."""
+    from twin.viewer import write_policy_replay_bundle
+
+    region_obj, rk = _resolve_v04_region(sqlite_path, region)
+    verdict = write_policy_replay_bundle(
+        out_path=out_path,
+        policy=policy_path,
+        ticks=max(1, int(ticks)),
+        region=region_obj,
+        sqlite_path=sqlite_path if region_obj is None else None,
+        region_key=rk,
+        seed=int(seed),
+    )
     errs = validate_verdict(verdict)
     if errs:
         verdict["pass"] = False
@@ -2569,6 +2706,12 @@ def _print_sweep_human(verdict: Dict[str, Any]) -> None:
             f"  {fam:14s}: {fd['passed']}/{fd['scenarios']} pass, "
             f"{fd['ticks']:,} ticks, safespots={fd['safespots_discovered']}"
         )
+    if m.get("vec_envs"):
+        print(
+            f"  vec_env burst : {m['vec_envs']} worlds x {m['vec_env_ticks']} ticks -> "
+            f"{m['vec_env_agent_ticks_per_sec']:,.1f} agent-ticks/sec "
+            f"({m['vec_env_realtime_speedup_x']:,.1f}x realtime, {m['vec_env_elapsed_ms']} ms)"
+        )
     art = m.get("artifacts", {})
     if art.get("jsonl_path"):
         print(f"  jsonl         : {art['jsonl_path']}")
@@ -2580,10 +2723,47 @@ def _print_sweep_human(verdict: Dict[str, Any]) -> None:
         print(f"  fault: {verdict['fault_reason']}")
 
 
+def _print_train_rl_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict.get("metrics", {})
+    print(
+        f"freerunescape-twin train-rl ({m.get('algo', 'ppo')}/{m.get('backend', 'stdlib')}): {status} "
+        f"(reward {m.get('initial_eval_reward', 0.0):.3f} -> {m.get('final_eval_reward', 0.0):.3f}, "
+        f"gain={m.get('reward_gain', 0.0):+.3f}, "
+        f"kills {m.get('initial_kills', 0.0):.2f} -> {m.get('final_kills', 0.0):.2f}, "
+        f"{m.get('env_steps_per_sec', 0.0):,.0f} steps/s, "
+        f"{m.get('realtime_speedup_x', 0.0):,.0f}x realtime, eval_ms={verdict['eval_ms']})"
+    )
+    if m.get("policy_path"):
+        print(f"  policy        : {m['policy_path']}")
+    if m.get("replay_path"):
+        print(
+            f"  replay        : {m['replay_path']} "
+            f"({m.get('replay_bytes', 0):,} B, kills={m.get('replay_kills', 0)}, "
+            f"cum_rew={m.get('replay_cumulative_reward', 0.0):.2f})"
+        )
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
+def _print_replay_policy_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict.get("metrics", {})
+    print(
+        f"freerunescape-twin replay-policy ({m.get('algo', 'ppo')}/{m.get('backend', 'stdlib')}): {status} "
+        f"-> {m.get('out_path')} ({m.get('bytes_written', 0):,} B, "
+        f"{m.get('width', 64)}x{m.get('height', 64)} {m.get('region_key', 'arena')}, "
+        f"{m.get('ticks', 0)}t, cum_rew={m.get('cumulative_reward', 0.0):.2f}, "
+        f"kills={m.get('total_kills', 0)}, xp={m.get('total_xp', 0.0)})"
+    )
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="freerunescape-twin",
-        description="Unified Clean-Room FreeRuneScape Digital Twin CLI (v0.3, offline mock_mode=1)",
+        description="Unified Clean-Room FreeRuneScape Digital Twin CLI (v0.4, offline mock_mode=1)",
     )
     sub = p.add_subparsers(dest="command", required=True)
 
@@ -2660,8 +2840,51 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional output path for Google Colab Quickstart .ipynb notebook",
     )
+    p_sw.add_argument(
+        "--vec-envs",
+        type=int,
+        default=0,
+        help="Optional C11 pthreads OSRSVecEnv world count for scale throughput burst (default: 0)",
+    )
     p_sw.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
     p_sw.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_tr = sub.add_parser("train-rl", help="Train a vectorized PPO or GRPO policy on C11 OSRSVecEnv")
+    p_tr.add_argument("--algo", choices=["ppo", "grpo"], default="ppo", help="RL algorithm (default: ppo)")
+    p_tr.add_argument(
+        "--backend",
+        choices=["auto", "torch", "numpy", "stdlib"],
+        default="auto",
+        help="Compute backend (default: auto)",
+    )
+    p_tr.add_argument("--envs", type=int, default=128, help="Concurrent C11 OSRSVecEnv worlds (default: 128)")
+    p_tr.add_argument("--updates", type=int, default=20, help="Number of policy gradient updates (default: 20)")
+    p_tr.add_argument("--horizon", type=int, default=32, help="Rollout ticks per update (default: 32)")
+    p_tr.add_argument("--sqlite", type=Path, default=None, help="Optional OpenRS2 SQLite collision cache path")
+    p_tr.add_argument("--region", default=None, help="Optional region key (e.g. 50_50)")
+    p_tr.add_argument("--save-policy", type=Path, default=None, help="Optional path to save freerunescape.policy.v1 JSON")
+    p_tr.add_argument(
+        "--render-replay",
+        type=Path,
+        default=None,
+        help="Optional output HTML path for trained policy 2D Canvas replay",
+    )
+    p_tr.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_tr.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_rp = sub.add_parser("replay-policy", help="Render a trained policy checkpoint into a 2D HTML5 Canvas replay")
+    p_rp.add_argument("--policy", type=Path, required=True, help="Path to freerunescape.policy.v1 JSON checkpoint")
+    p_rp.add_argument("--ticks", type=int, default=120, help="Replay tick count (default: 120)")
+    p_rp.add_argument("--sqlite", type=Path, default=None, help="Optional OpenRS2 SQLite collision cache path")
+    p_rp.add_argument("--region", default=None, help="Optional region key (e.g. 50_50)")
+    p_rp.add_argument(
+        "--out",
+        type=Path,
+        default=Path("/tmp/freerunescape-rl/trained_replay.html"),
+        help="Output HTML file path (default: /tmp/freerunescape-rl/trained_replay.html)",
+    )
+    p_rp.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_rp.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
@@ -2794,11 +3017,46 @@ def main(argv: Optional[List[str]] = None) -> int:
             out_dir=ns.out_dir,
             emit_notebook=ns.emit_notebook,
             seed=ns.seed,
+            vec_envs=max(0, ns.vec_envs),
         )
         if ns.json:
             print(json.dumps(verdict, indent=2))
         else:
             _print_sweep_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "train-rl":
+        verdict = run_train_rl(
+            algo=ns.algo,
+            backend=ns.backend,
+            envs=max(1, ns.envs),
+            updates=max(1, ns.updates),
+            horizon=max(1, ns.horizon),
+            sqlite_path=ns.sqlite,
+            region=ns.region,
+            save_policy=ns.save_policy,
+            render_replay=ns.render_replay,
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_train_rl_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "replay-policy":
+        verdict = run_replay_policy(
+            policy_path=ns.policy,
+            ticks=max(1, ns.ticks),
+            sqlite_path=ns.sqlite,
+            region=ns.region,
+            out_path=ns.out,
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_replay_policy_human(verdict)
         return 0 if verdict["pass"] else 1
 
     if ns.command == "validate-verdict":

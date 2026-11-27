@@ -36,7 +36,7 @@ extern "C" {
  * ========================================================================= */
 
 #define FRS_API_VERSION_MAJOR 0u
-#define FRS_API_VERSION_MINOR 3u
+#define FRS_API_VERSION_MINOR 4u
 #define FRS_API_VERSION_PATCH 0u
 
 #define FRS_TICK_MS                 600u
@@ -844,6 +844,33 @@ frs_status_t     frs_vec_env_step_n(frs_vec_env_t* vec,
                                     float* out_rewards,
                                     uint8_t* out_dones,
                                     uint32_t num_threads);
+
+/* v0.4 Zero-Copy RL Action Masking, C11 Rollout Collector & Policy Replay Snapshots */
+frs_status_t     frs_vec_env_get_action_masks(const frs_vec_env_t* vec, uint8_t* out_masks);
+
+/*
+ * Run a full [horizon, num_envs] rollout in C11 pthreads using a linear policy:
+ *   logits[a] = bias[a] + sum_d weights[a * FRS_VEC_OBS_DIM + d] * obs[d]
+ * Illegal actions (from action mask) are masked out; argmax action is executed.
+ * Any of out_obs_traj [horizon * num_envs * FRS_VEC_OBS_DIM], out_act_traj [horizon * num_envs],
+ * out_rew_traj [horizon * num_envs], out_done_traj [horizon * num_envs] may be NULL if unneeded.
+ */
+frs_status_t     frs_vec_env_rollout_linear_policy(frs_vec_env_t* vec,
+                                                   const float* weights,
+                                                   const float* bias,
+                                                   uint32_t horizon,
+                                                   float* out_obs_traj,
+                                                   int32_t* out_act_traj,
+                                                   float* out_rew_traj,
+                                                   uint8_t* out_done_traj,
+                                                   uint32_t num_threads);
+
+frs_status_t     frs_vec_env_snapshot_world(const frs_vec_env_t* vec,
+                                            uint32_t env_idx,
+                                            frs_agent_state_t* out_agent,
+                                            frs_npc_state_t* out_npcs,
+                                            uint32_t max_npcs,
+                                            uint32_t* out_npc_count);
 
 #ifdef __cplusplus
 }
