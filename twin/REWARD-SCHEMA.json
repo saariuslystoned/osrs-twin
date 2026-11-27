@@ -41,6 +41,7 @@
         "max-cape-sim",
         "travel-sim",
         "account-mpc",
+        "ui-lag-sim",
         "collision",
         "combat",
         "decoders",
