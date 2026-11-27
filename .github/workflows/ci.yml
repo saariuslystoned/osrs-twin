@@ -1,0 +1,16 @@
+name: freerunescape CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  clean-room-audit:
+    name: Clean-Room & Boundary Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run clean-room audit
+        run: bash scripts/clean-room-audit.sh

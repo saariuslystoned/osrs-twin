@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Build & local outputs
+build/
+dist/
+runs/
+tmp/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+
+# Strictly forbidden proprietary binaries, caches, and archives
+*.dat2
+*.idx
+*.idx[0-9]*
+*.jcache
+*.apk
+*.aab
+*.so
+*.dylib
+*.dll
+*.exe
+*.jar
+*.class
+*.app/
+*.dmg
+
+# Secrets & local env
+.env
+.env.*
+credentials.properties
+*.pem
+*.key
+.DS_Store
