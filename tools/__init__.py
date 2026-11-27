@@ -11,6 +11,7 @@ Strictly read-only passive telemetry & offline simulation tooling:
   - tools.track_session  : Read-only F2P quest & 5-bucket engine coverage tracker
   - tools.watch_session  : Read-only live session watcher emitting sanitized deltas & COVERAGE.md
   - tools.osrs_lua_sdk   : LuaLS type stubs, Persistence.db SQLite mock, event bus & 1000 ms watchdog
+  - tools.twin_parity_bridge : Live Dink + WikiSync + observer parity bridge emitting freerunescape.twin.v1 verdicts
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ __all__ = [
     "osrs_lua_sdk",
     "parity_diff",
     "track_session",
+    "twin_parity_bridge",
     "watch_session",
     "wikisync_tap",
 ]

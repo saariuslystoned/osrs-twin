@@ -58,7 +58,25 @@ from .pathfinding import (
     osrs_bfs_path_to_any,
 )
 
+from . import region_loader
+from .region_loader import (
+    REGION_SIZE,
+    RegionData,
+    benchmark_region_pathfinding,
+    build_mock_lumbridge_region,
+    compute_region_stats,
+    list_sqlite_regions,
+    load_cluster_from_sqlite,
+    load_region_from_decoder,
+    load_region_from_sqlite,
+    load_region_into_c_colmap,
+    load_region_into_tilemap,
+    run_region_loader_self_test,
+)
+
 __all__ = [
+    "REGION_SIZE",
+    "RegionData",
     "TICK_MS",
     "AgentState",
     "CCollisionMap",
@@ -106,6 +124,17 @@ __all__ = [
     "make_lumbridge_chicken_env",
     "osrs_bfs_path",
     "osrs_bfs_path_to_any",
+    "region_loader",
+    "benchmark_region_pathfinding",
+    "build_mock_lumbridge_region",
+    "compute_region_stats",
+    "list_sqlite_regions",
+    "load_cluster_from_sqlite",
+    "load_region_from_decoder",
+    "load_region_from_sqlite",
+    "load_region_into_c_colmap",
+    "load_region_into_tilemap",
+    "run_region_loader_self_test",
     "roll_drops",
     "roll_melee_hit",
     "run_benchmark",

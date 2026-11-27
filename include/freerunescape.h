@@ -36,7 +36,7 @@ extern "C" {
  * ========================================================================= */
 
 #define FRS_API_VERSION_MAJOR 0u
-#define FRS_API_VERSION_MINOR 1u
+#define FRS_API_VERSION_MINOR 2u
 #define FRS_API_VERSION_PATCH 0u
 
 #define FRS_TICK_MS                 600u
@@ -555,6 +555,18 @@ frs_collision_flag_t frs_colmap_get(const frs_collision_map_t* map, int32_t x, i
 void                 frs_colmap_set(frs_collision_map_t* map, int32_t x, int32_t y, frs_collision_flag_t flags);
 void                 frs_colmap_add(frs_collision_map_t* map, int32_t x, int32_t y, frs_collision_flag_t mask);
 void                 frs_colmap_clear_mask(frs_collision_map_t* map, int32_t x, int32_t y, frs_collision_flag_t mask);
+
+/* Bulk region loading / inspection (OpenRS2 64x64 tiles & sparse caches) */
+frs_status_t         frs_colmap_load_dense(frs_collision_map_t* map,
+                                           const frs_collision_flag_t* flags, uint32_t count);
+frs_status_t         frs_colmap_load_sparse(frs_collision_map_t* map,
+                                            const uint16_t* xs, const uint16_t* ys,
+                                            const frs_collision_flag_t* flags, uint32_t count,
+                                            int clear_first);
+frs_status_t         frs_colmap_dump_dense(const frs_collision_map_t* map,
+                                           frs_collision_flag_t* out_flags, uint32_t count);
+uint32_t             frs_colmap_count_matching(const frs_collision_map_t* map,
+                                               frs_collision_flag_t mask);
 
 /* Convenience bidirectional edge wall & solid object helpers (32-bit native layout) */
 frs_status_t         frs_colmap_add_cardinal_wall(frs_collision_map_t* map, int32_t x, int32_t y,
