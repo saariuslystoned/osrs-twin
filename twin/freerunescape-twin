@@ -79,6 +79,10 @@ VALID_DOMAINS = {
     "train-rl",
     "replay-policy",
     "atlas",
+    "movement-bench",
+    "max-cape-sim",
+    "travel-sim",
+    "account-mpc",
     "collision",
     "combat",
     "decoders",
@@ -2560,6 +2564,122 @@ def run_replay_policy(
     return verdict
 
 
+def run_movement_bench(
+    *,
+    db_path: Optional[Path] = None,
+    mock: bool = False,
+    latency_ms: int = 400,
+    with_rl: bool = False,
+    out_profile: Optional[Path] = None,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Run offline continuous-movement lookahead sweep & optional RL tactical micro-benchmark."""
+    from sim.movement_bench import run_movement_bench_verdict
+
+    verdict = run_movement_bench_verdict(
+        db_path=db_path,
+        mock=mock,
+        latency_ms=int(latency_ms),
+        with_rl=bool(with_rl),
+        out_profile=out_profile,
+        seed=int(seed),
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
+def run_max_cape_sim(
+    *,
+    db_path: Optional[Path] = None,
+    mock: bool = False,
+    runs: int = 200,
+    scenario: str = "all",
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Run Quest Cape & Max Cape (24 skills) Monte Carlo primitive Pareto simulator."""
+    from sim.max_cape_sim import run_max_cape_sim_verdict
+
+    verdict = run_max_cape_sim_verdict(
+        db_path=db_path,
+        mock=mock,
+        runs=max(1, int(runs)),
+        scenario=scenario,
+        seed=int(seed),
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
+def run_travel_sim(
+    *,
+    db_path: Optional[Path] = None,
+    mock: bool = False,
+    runs: int = 100,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Run multi-modal OSRS travel-graph & Magic/Quest/Loadout payback simulator."""
+    from sim.travel_sim import run_travel_sim_verdict
+
+    verdict = run_travel_sim_verdict(
+        db_path=db_path,
+        mock=mock,
+        runs=max(1, int(runs)),
+        seed=int(seed),
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
+def run_account_mpc_cmd(
+    *,
+    cash_gp: Optional[int] = None,
+    p2p_days_left: Optional[int] = None,
+    bond_gp: int = 14_500_000,
+    magic: Optional[int] = None,
+    prayer: Optional[int] = None,
+    attack: Optional[int] = None,
+    mining: Optional[int] = None,
+    quests_done: Optional[str] = None,
+    state_json: Optional[Path] = None,
+    goal: str = "funded_ehp_net_positive",
+    runs: int = 200,
+    seed: int = 42,
+    mock: bool = True,
+) -> Dict[str, Any]:
+    """Run dynamic P2P Account MPC Optimizer (capital, Bond runway, 28-slot layouts)."""
+    from sim.account_mpc import run_account_mpc_verdict
+
+    verdict = run_account_mpc_verdict(
+        cash_gp=cash_gp,
+        p2p_days_left=p2p_days_left,
+        bond_gp=int(bond_gp),
+        magic=magic,
+        prayer=prayer,
+        attack=attack,
+        mining=mining,
+        quests_done=quests_done,
+        state_json=state_json,
+        goal=goal,
+        runs=max(1, int(runs)),
+        seed=int(seed),
+        mock=mock,
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
 # =============================================================================
 # Human Formatting & CLI Entrypoint
 # =============================================================================
@@ -2762,6 +2882,195 @@ def _print_replay_policy_human(verdict: Dict[str, Any]) -> None:
         print(f"  fault: {verdict['fault_reason']}")
 
 
+def _print_movement_bench_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict.get("metrics", {})
+    prof = m.get("lookahead_profile", {})
+    rec = prof.get("recommended", {})
+    base = prof.get("baseline_stop_and_go", {})
+    print(
+        f"freerunescape-twin movement-bench ({m.get('mode', 'mock')}, "
+        f"lat={prof.get('default_latency_ms', 400)}ms): {status} "
+        f"(configs={m.get('sweep_configs_evaluated', 0)}, eval_ms={verdict['eval_ms']})"
+    )
+    print(
+        f"  stop-and-go (lead=0, {base.get('latency_ms', 4000)}ms) : "
+        f"moving_ratio={base.get('moving_ratio', 0.0):.4f}, "
+        f"stops>1s={base.get('stops_gt1s', 0)}, "
+        f"gap_p50={base.get('inter_hop_gap_p50_s', 0.0):.2f}s, "
+        f"gap_max={base.get('inter_hop_gap_max_s', 0.0):.2f}s, "
+        f"total={base.get('total_s', 0.0):.1f}s (opt {base.get('optimal_s', 0.0):.1f}s, "
+        f"eff={base.get('efficiency_pct', 0.0):.1f}%)"
+    )
+    print(
+        f"  lookahead   (run lead={prof.get('lead_tiles_run')}, walk lead={prof.get('lead_tiles_walk')}, "
+        f"hop={prof.get('hop_tiles')}) : "
+        f"moving_ratio={rec.get('moving_ratio_run', 0.0):.4f}, "
+        f"stops>1s={rec.get('stops_gt1s_run', 0)}, "
+        f"gap_p50={rec.get('inter_hop_gap_p50_s_run', 0.0):.2f}s, "
+        f"gap_max={rec.get('inter_hop_gap_max_s_run', 0.0):.2f}s, "
+        f"total={rec.get('total_s_run', 0.0):.1f}s (eff={rec.get('efficiency_pct_run', 0.0):.1f}%, "
+        f"{rec.get('speedup_vs_stop_and_go', 1.0):.2f}x faster)"
+    )
+    for lat_key, entry in sorted(prof.get("per_latency", {}).items(), key=lambda kv: int(kv[0])):
+        r = entry["run"]
+        w = entry["walk"]
+        print(
+            f"  lat={lat_key:>3s}ms : run(lead={r['lead_tiles']}, hop={r['hop_tiles']}, "
+            f"mr={r['moving_ratio']:.4f}, gap_max={r['inter_hop_gap_max_s']:.2f}s, eff={r['efficiency_pct']:.1f}%) | "
+            f"walk(lead={w['lead_tiles']}, hop={w['hop_tiles']}, mr={w['moving_ratio']:.4f}, eff={w['efficiency_pct']:.1f}%)"
+        )
+    rl = m.get("rl_micro_benchmark")
+    if isinstance(rl, dict):
+        if rl.get("available"):
+            print(
+                f"  rl-micro ({rl['backend']}/{rl['arch']}, e={rl['envs']}, u={rl['updates']}): "
+                f"{'PASS' if rl['pass'] else 'FAIL'} | "
+                f"reward={rl['trained_policy_reward']:.3f} vs random={rl['random_baseline_reward']:.3f} "
+                f"(delta={rl['reward_delta_vs_random']:+.3f}), "
+                f"infer={rl['inference_ms_mean']:.4f}ms mean / {rl['inference_ms_p95']:.4f}ms p95"
+            )
+        else:
+            print(f"  rl-micro      : UNAVAILABLE ({rl.get('error', 'unknown')})")
+    if m.get("out_profile_path"):
+        print(f"  out-profile   : {m['out_profile_path']}")
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
+def _print_max_cape_sim_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict.get("metrics", {})
+    qc = m.get("quest_catalog", {})
+    print(
+        f"freerunescape-twin max-cape-sim ({m.get('mode', 'mock')}, "
+        f"quests={qc.get('total_quests', 0)}, qp={qc.get('total_quest_points', 0)}, "
+        f"runs={m.get('assumptions', {}).get('runs', 200)}): {status} "
+        f"(lvl99={m.get('level_99_xp', 0):,} XP, eval_ms={verdict['eval_ms']})"
+    )
+    c23 = m.get("scenarios_23_classic", {})
+    for sc_name, sc in m.get("scenarios", {}).items():
+        s23 = c23.get(sc_name, {})
+        print(
+            f"\n  [{sc_name}] 24-skill: {sc['total_actions_mean']:,.0f} actions, "
+            f"{sc['total_game_hours_mean']:,.1f}h (p95 {sc['total_game_hours_p95']:,.1f}h), "
+            f"LLM saved={sc['total_llm_hours_saved']:,.1f}h | "
+            f"23-classic: {s23.get('total_actions_mean', 0):,.0f} acts, "
+            f"{s23.get('total_game_hours_mean', 0):,.1f}h | "
+            f"Top-5={sc['pareto']['top_5_actions_pct']:.1f}%"
+        )
+        print(
+            f"  {'#':>2s} {'primitive':24s} {'status':9s} {'actions':>10s} {'act%':>6s} "
+            f"{'cum%':>6s} {'hours':>7s} {'hr%':>5s} {'LLM_h_saved':>11s}"
+        )
+        for r in sc["primitives_ranked"]:
+            print(
+                f"  {r['rank']:2d} {r['primitive']:24s} {r['osrs_terminal_status']:9s} "
+                f"{r['actions_mean']:10,.0f} {r['share_of_actions_pct']:5.1f}% "
+                f"{r['cumulative_actions_pct']:5.1f}% {r['game_hours_mean']:7.1f} "
+                f"{r['share_of_hours_pct']:4.1f}% {r['llm_hours_saved']:11,.1f}"
+            )
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
+def _print_travel_sim_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict.get("metrics", {})
+    db = m.get("dijkstra_bench", {})
+    print(
+        f"freerunescape-twin travel-sim ({m.get('mode', 'mock')}, "
+        f"hubs={m.get('hubs_count', 0)}, edges={m.get('edges_count', 0)}): {status} "
+        f"(dijkstra p50={db.get('p50_ms', 0):.4f}ms, p95={db.get('p95_ms', 0):.4f}ms, eval_ms={verdict['eval_ms']})"
+    )
+    for title, key in (
+        ("Workload A — F2P Quest & Skilling (100 legs)", "workload_a_f2p_100_legs"),
+        ("Workload B — P2P Quest Cape & Early Maxing (400 legs)", "workload_b_p2p_400_legs"),
+    ):
+        print(f"\n  [{title}]")
+        print(
+            f"  {'profile':24s} {'F2P':3s} {'slots':>5s} {'tot_m':>6s} {'avg_s':>6s} "
+            f"{'save_m':>6s} {'gp':>8s} {'gp/m':>6s} {'setup':>6s} {'net_m':>7s} {'BE_tr':>5s}"
+        )
+        for r in m.get(key, []):
+            be = "-" if r["breakeven_trips"] is None else str(r["breakeven_trips"])
+            print(
+                f"  {r['profile_id']:24s} {'Y' if r['f2p_eligible'] else 'N':>3s} "
+                f"{r['inv_slots_used']:5d} {r['total_travel_min']:6.1f} {r['avg_leg_s']:6.1f} "
+                f"{r['time_saved_min']:6.1f} {r['gp_spent']:8,d} {r['gp_per_min_saved']:6.0f} "
+                f"{r['setup_train_min']:6.1f} {r['net_time_saved_min']:+7.1f} {be:>5s}"
+            )
+    pb = m.get("payback", {})
+    print("\n  [Magic Power-Train Payback]")
+    print(f"  {'lvl':>3s} {'unlock':32s} {'xp':>8s} {'min(Q)':>6s} {'min(noQ)':>8s} {'gp(Q)':>8s} {'s/tr':>5s} {'BE(Q)':>5s}")
+    for r in pb.get("magic_power_train", []):
+        print(
+            f"  {r['target_magic_lvl']:3d} {r['unlock']:32s} {r['xp_required']:8,d} "
+            f"{r['train_min_with_quests']:6.1f} {r['train_min_without_quests']:8.1f} "
+            f"{r['gp_cost_with_quests']:8,d} {r['avg_saved_per_trip_s']:5.1f} {r['breakeven_trips_with_quests']:5d}"
+        )
+    print("\n  [Quest & PoH Unlock Payback]")
+    for r in pb.get("quest_and_poh_unlocks", []):
+        be = "-" if r["breakeven_trips"] is None else str(r["breakeven_trips"])
+        s_tr = "-" if r["avg_saved_per_trip_s"] is None else f"{r['avg_saved_per_trip_s']:.1f}s"
+        print(
+            f"  {r['name']:56s} setup={r['setup_min']:4.1f}m | save/tr={s_tr:>6s} | BE={be:>4s} trips"
+        )
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
+def _print_account_mpc_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict.get("metrics", {})
+    st = m.get("account_state", {})
+    br = m.get("bond_runway", {})
+    cp = m.get("capital_plan", {})
+    print(
+        f"freerunescape-twin account-mpc ({m.get('recommended_strategy')}): {status} "
+        f"(cash={st.get('cash_gp', 0):,} GP, p2p={st.get('p2p_days_left', 0)}d, "
+        f"bond={st.get('bond_gp', 0):,} GP, replan_ms={m.get('replan_ms', 0):.2f}ms)"
+    )
+    print("\n  [Capital Allocation & 13-Day Bond Sustainability (200 MC runs, post-2% GE tax)]")
+    print(
+        f"  {'strategy':24s} {'spend':>9s} {'flip_cap':>10s} {'daily_gp':>9s} "
+        f"{'dayN_mean':>10s} {'dayN_p10':>10s} {'surplus':>10s} {'bond%':>6s}"
+    )
+    for name, s in cp.get("strategies_comparison", {}).items():
+        print(
+            f"  {name:24s} {s['progression_spend_gp']:9,d} {s['working_flip_capital_gp']:10,d} "
+            f"{s['projected_daily_gp']['total_daily_gp']:9,d} {s['day_end_cash_gp_mean']:10,d} "
+            f"{s['day_end_cash_gp_p10']:10,d} {s['surplus_after_bond_gp_mean']:+10,d} "
+            f"{s['bond_coverage_prob_pct']:5.1f}%"
+        )
+    print("\n  [Next 5 Highest-ROI Actions]")
+    for a in m.get("next_5_actions", []):
+        print(
+            f"  #{a['priority']} {a['action']} | cost={a['gp_cost']:,d} GP ({a['setup_min']:.0f}m) | "
+            f"saves={a['hours_saved']:.1f}h ({a['hours_saved_per_m_gp']:.1f} h/M GP)"
+            + (f" | +{a['passive_gp_per_day_unlocked']:,d} GP/day" if a["passive_gp_per_day_unlocked"] else "")
+        )
+    sl = m.get("day1_ge_shopping_list", {})
+    if sl:
+        print(
+            f"\n  [Day-1 GE Starter Shopping List] total={sl.get('total_cost_gp', 0):,d} GP "
+            f"| buffer={sl.get('liquid_quest_buffer_gp', 0):,d} GP "
+            f"| passive_GE_flip_cap={sl.get('remaining_passive_ge_flip_capital_gp', 0):,d} GP"
+        )
+        for it in sl.get("items", []):
+            print(
+                f"  - [{it['category']:12s}] {it['qty']:>5,d}x {it['item']} (~{it['est_total_gp']:,d} GP) — {it['purpose']}"
+            )
+    print("\n  [Optimal 28-Slot Inventory Layouts by Phase]")
+    for pid, lay in m.get("inventory_layouts", {}).items():
+        print(
+            f"  {pid:20s}: k*={lay['optimal_fixed_utility_slots']} utility / "
+            f"{lay['optimal_free_payload_slots']} free (net {lay['net_min_saved_per_hr']:+.2f} min/hr)"
+        )
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="freerunescape-twin",
@@ -2896,6 +3205,63 @@ def build_parser() -> argparse.ArgumentParser:
     p_at.add_argument("--max-regions", type=int, default=None, help="Optional cap on Archive 5 regions decoded")
     p_at.add_argument("--mock", action="store_true", help="Run deterministic offline mock Atlas build & verification")
     p_at.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_mb = sub.add_parser(
+        "movement-bench",
+        help="Offline 600ms-tick continuous-movement lookahead sweep & optional RL micro-benchmark",
+    )
+    p_mb.add_argument("--db", type=Path, default=None, help="Optional read-only OpenRS2 Atlas SQLite path")
+    p_mb.add_argument("--mock", action="store_true", help="Use built-in offline mock Atlas (default when --db omitted)")
+    p_mb.add_argument("--latency-ms", type=int, default=400, help="Target click/RPC latency in ms (default: 400)")
+    p_mb.add_argument("--with-rl", action="store_true", help="Also run deterministic OSRSVecEnv RL micro-policy benchmark")
+    p_mb.add_argument("--out-profile", type=Path, default=None, help="Optional path to write lookahead_profile JSON")
+    p_mb.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_mb.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_mc = sub.add_parser(
+        "max-cape-sim",
+        help="Monte Carlo Quest Cape & Max Cape (24 skills) atomic primitive Pareto simulator",
+    )
+    p_mc.add_argument("--db", type=Path, default=None, help="Optional read-only OpenRS2 Atlas SQLite path")
+    p_mc.add_argument("--mock", action="store_true", help="Use built-in offline mock quest catalog (default when --db omitted)")
+    p_mc.add_argument("--runs", type=int, default=200, help="Monte Carlo runs per scenario (default: 200)")
+    p_mc.add_argument(
+        "--scenario",
+        choices=["all", "quest_cape_only", "max_cape_efficient", "max_cape_relaxed"],
+        default="all",
+        help="Scenario to simulate (default: all)",
+    )
+    p_mc.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_mc.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_ts = sub.add_parser(
+        "travel-sim",
+        help="Sub-millisecond multi-modal OSRS travel-graph & Magic/Quest/Loadout payback simulator",
+    )
+    p_ts.add_argument("--db", type=Path, default=None, help="Optional read-only OpenRS2 Atlas SQLite path")
+    p_ts.add_argument("--mock", action="store_true", help="Use built-in offline road distances (default when --db omitted)")
+    p_ts.add_argument("--runs", type=int, default=100, help="Dijkstra latency benchmark scale (default: 100 -> 1000 queries)")
+    p_ts.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_ts.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_am = sub.add_parser(
+        "account-mpc",
+        help="Dynamic P2P Account MPC Optimizer (20M GP capital, 13-day Bond runway, 28-slot layouts)",
+    )
+    p_am.add_argument("--cash-gp", type=int, default=None, help="Current liquid GP (default: 20,000,000 or from --state-json)")
+    p_am.add_argument("--p2p-days", type=int, default=None, help="Remaining P2P membership days (default: 13)")
+    p_am.add_argument("--bond-gp", type=int, default=14_500_000, help="Target 14-day Bond price in GP (default: 14,500,000)")
+    p_am.add_argument("--magic", type=int, default=None, help="Current Magic level")
+    p_am.add_argument("--prayer", type=int, default=None, help="Current Prayer level")
+    p_am.add_argument("--attack", type=int, default=None, help="Current Attack level")
+    p_am.add_argument("--mining", type=int, default=None, help="Current Mining level")
+    p_am.add_argument("--quests-done", default="", help="Comma-separated completed quest names/IDs")
+    p_am.add_argument("--state-json", type=Path, default=None, help="Optional JSON file from `osrs-term status --json`")
+    p_am.add_argument("--goal", default="funded_ehp_net_positive", help="Optimization goal (default: funded_ehp_net_positive)")
+    p_am.add_argument("--runs", type=int, default=200, help="Monte Carlo runs per strategy (default: 200)")
+    p_am.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_am.add_argument("--mock", action="store_true", help="Run strictly offline with default/flag state")
+    p_am.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
@@ -3137,6 +3503,70 @@ def main(argv: Optional[List[str]] = None) -> int:
         finally:
             if tmp_dir_obj is not None:
                 tmp_dir_obj.cleanup()
+
+    if ns.command == "movement-bench":
+        verdict = run_movement_bench(
+            db_path=ns.db,
+            mock=bool(ns.mock or ns.db is None),
+            latency_ms=max(0, ns.latency_ms),
+            with_rl=bool(ns.with_rl),
+            out_profile=ns.out_profile,
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_movement_bench_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "max-cape-sim":
+        verdict = run_max_cape_sim(
+            db_path=ns.db,
+            mock=bool(ns.mock or ns.db is None),
+            runs=max(1, ns.runs),
+            scenario=ns.scenario,
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_max_cape_sim_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "travel-sim":
+        verdict = run_travel_sim(
+            db_path=ns.db,
+            mock=bool(ns.mock or ns.db is None),
+            runs=max(1, ns.runs),
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_travel_sim_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "account-mpc":
+        verdict = run_account_mpc_cmd(
+            cash_gp=ns.cash_gp,
+            p2p_days_left=ns.p2p_days,
+            bond_gp=max(1, ns.bond_gp),
+            magic=ns.magic,
+            prayer=ns.prayer,
+            attack=ns.attack,
+            mining=ns.mining,
+            quests_done=ns.quests_done or None,
+            state_json=ns.state_json,
+            goal=ns.goal,
+            runs=max(1, ns.runs),
+            seed=ns.seed,
+            mock=bool(ns.mock or ns.state_json is None),
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_account_mpc_human(verdict)
+        return 0 if verdict["pass"] else 1
 
     if ns.command == "validate-verdict":
         src = (sys.stdin.read() if ns.source == "-" else Path(ns.source).read_text(encoding="utf-8")).strip()
