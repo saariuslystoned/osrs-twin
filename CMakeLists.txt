@@ -9,6 +9,7 @@ add_library(freerunescape STATIC
   src/frs_varstore.c
   src/frs_world.c
   src/frs_world_graph.c
+  src/frs_vec_env.c
 )
 
 add_library(freerunescape::freerunescape ALIAS freerunescape)
@@ -31,7 +32,8 @@ target_include_directories(freerunescape
 )
 
 if (UNIX)
-  target_link_libraries(freerunescape PUBLIC m)
+  find_package(Threads REQUIRED)
+  target_link_libraries(freerunescape PUBLIC m Threads::Threads)
 endif()
 
 if (FREERUNESCAPE_BUILD_TESTS)

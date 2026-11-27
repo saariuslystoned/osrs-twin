@@ -28,28 +28,33 @@ typedef struct frs_pending_hitsplat {
 } frs_pending_hitsplat_t;
 
 struct frs_world {
-  frs_twin_config_t       cfg;
-  frs_collision_map_t*    colmap;
-  frs_varstore_t*         varstore;
-  uint64_t                tick;
-  uint64_t                rng_state;
+  frs_twin_config_t          cfg;
+  frs_collision_map_t*       colmap;        /* Owned mutable map, NULL if borrowing shared_colmap */
+  const frs_collision_map_t* shared_colmap; /* Borrowed read-only map across worlds */
+  frs_varstore_t*            varstore;      /* Optional; NULL when max_varps==0 && max_varbits==0 */
+  uint64_t                   tick;
+  uint64_t                   rng_state;
 
-  frs_agent_state_t*      agents;
-  frs_agent_state_t*      initial_agents;
-  frs_agent_runtime_t*    agent_rt;
-  uint32_t                agent_count;
+  frs_agent_state_t*         agents;
+  frs_agent_state_t*         initial_agents;
+  frs_agent_runtime_t*       agent_rt;
+  uint32_t                   agent_count;
 
-  frs_npc_state_t*        npcs;
-  uint32_t                npc_count;
+  frs_npc_state_t*           npcs;
+  uint32_t                   npc_count;
 
-  frs_pending_hitsplat_t* hitsplats;
-  uint32_t                hitsplat_count;
-  uint32_t                hitsplat_cap;
+  frs_pending_hitsplat_t*    hitsplats;
+  uint32_t                   hitsplat_count;
+  uint32_t                   hitsplat_cap;
 
-  frs_tick_event_t*       events;
-  uint32_t                event_count;
-  uint32_t                event_cap;
+  frs_tick_event_t*          events;
+  uint32_t                   event_count;
+  uint32_t                   event_cap;
 };
+
+static inline const frs_collision_map_t* world_ro_colmap(const frs_world_t* world) {
+  return (world->shared_colmap != NULL) ? world->shared_colmap : world->colmap;
+}
 
 /* =========================================================================
  * Defaults, FNV-1 32-bit Hash & 65-Entry Lua Event Registry
@@ -274,7 +279,7 @@ static void move_agent_one_tick(frs_world_t* world, uint32_t agent_id) {
     frs_coord_t nxt = rt->path[rt->path_head];
     int32_t dx = nxt.x - agent->pos.x;
     int32_t dy = nxt.y - agent->pos.y;
-    if (frs_colmap_can_step_player(world->colmap, agent->pos.x, agent->pos.y, dx, dy)) {
+    if (frs_colmap_can_step_player(world_ro_colmap(world), agent->pos.x, agent->pos.y, dx, dy)) {
       agent->pos.x = nxt.x;
       agent->pos.y = nxt.y;
       rt->path_head++;
@@ -298,16 +303,22 @@ static void move_agent_one_tick(frs_world_t* world, uint32_t agent_id) {
  * World Lifecycle & Stepping API
  * ========================================================================= */
 
-frs_world_t* frs_world_create(const frs_twin_config_t* cfg) {
+static frs_world_t* world_create_impl(const frs_twin_config_t* cfg,
+                                      const frs_collision_map_t* shared_map,
+                                      int allow_empty_varstore) {
   frs_twin_config_t eff = (cfg != NULL) ? *cfg : frs_twin_config_default();
   if (eff.tick_ms == 0u) {
     eff.tick_ms = FRS_TICK_MS;
+  }
+  if (shared_map != NULL) {
+    eff.map_width  = frs_colmap_width(shared_map);
+    eff.map_height = frs_colmap_height(shared_map);
   }
   if (eff.map_width == 0u || eff.map_height == 0u ||
       eff.max_agents == 0u || eff.max_npcs == 0u) {
     return NULL;
   }
-  if (eff.max_varps == 0u) {
+  if (!allow_empty_varstore && eff.max_varps == 0u) {
     eff.max_varps = 256u;
   }
 
@@ -317,8 +328,17 @@ frs_world_t* frs_world_create(const frs_twin_config_t* cfg) {
   }
   world->cfg       = eff;
   world->rng_state = eff.seed;
-  world->colmap    = frs_colmap_create(eff.map_width, eff.map_height);
-  world->varstore  = frs_varstore_create(eff.max_varps, eff.max_varbits);
+  if (shared_map != NULL) {
+    world->shared_colmap = shared_map;
+    world->colmap        = NULL;
+  } else {
+    world->colmap        = frs_colmap_create(eff.map_width, eff.map_height);
+    world->shared_colmap = NULL;
+  }
+  if (eff.max_varps > 0u || eff.max_varbits > 0u) {
+    uint32_t vp = (eff.max_varps > 0u) ? eff.max_varps : 256u;
+    world->varstore = frs_varstore_create(vp, eff.max_varbits);
+  }
   world->agents    = (frs_agent_state_t*)calloc((size_t)eff.max_agents, sizeof(frs_agent_state_t));
   world->initial_agents =
       (frs_agent_state_t*)calloc((size_t)eff.max_agents, sizeof(frs_agent_state_t));
@@ -326,18 +346,34 @@ frs_world_t* frs_world_create(const frs_twin_config_t* cfg) {
       (frs_agent_runtime_t*)calloc((size_t)eff.max_agents, sizeof(frs_agent_runtime_t));
   world->npcs = (frs_npc_state_t*)calloc((size_t)eff.max_npcs, sizeof(frs_npc_state_t));
 
-  if (world->colmap == NULL || world->varstore == NULL || world->agents == NULL ||
-      world->initial_agents == NULL || world->agent_rt == NULL || world->npcs == NULL) {
+  int need_varstore = (eff.max_varps > 0u || eff.max_varbits > 0u);
+  if ((shared_map == NULL && world->colmap == NULL) ||
+      (need_varstore && world->varstore == NULL) ||
+      world->agents == NULL || world->initial_agents == NULL ||
+      world->agent_rt == NULL || world->npcs == NULL) {
     frs_world_destroy(world);
     return NULL;
   }
   return world;
 }
 
+frs_world_t* frs_world_create(const frs_twin_config_t* cfg) {
+  return world_create_impl(cfg, NULL, 0);
+}
+
+frs_world_t* frs_world_create_shared(const frs_twin_config_t* cfg,
+                                     const frs_collision_map_t* shared_map) {
+  if (shared_map == NULL) {
+    return NULL;
+  }
+  return world_create_impl(cfg, shared_map, 1);
+}
+
 void frs_world_destroy(frs_world_t* world) {
   if (world == NULL) {
     return;
   }
+  /* Never free a borrowed shared_colmap; only destroy an owned colmap. */
   frs_colmap_destroy(world->colmap);
   frs_varstore_destroy(world->varstore);
   free(world->agents);
@@ -358,7 +394,9 @@ frs_status_t frs_world_reset(frs_world_t* world, uint64_t seed) {
   world->rng_state      = seed;
   world->hitsplat_count = 0u;
   world->event_count    = 0u;
-  frs_varstore_reset(world->varstore);
+  if (world->varstore != NULL) {
+    frs_varstore_reset(world->varstore);
+  }
 
   for (uint32_t i = 0u; i < world->agent_count; ++i) {
     world->agents[i] = world->initial_agents[i];
@@ -380,6 +418,36 @@ frs_collision_map_t* frs_world_colmap(frs_world_t* world) {
   return (world != NULL) ? world->colmap : NULL;
 }
 
+const frs_collision_map_t* frs_world_colmap_const(const frs_world_t* world) {
+  return (world != NULL) ? world_ro_colmap(world) : NULL;
+}
+
+int frs_world_uses_shared_colmap(const frs_world_t* world) {
+  return (world != NULL && world->shared_colmap != NULL) ? 1 : 0;
+}
+
+size_t frs_world_memory_bytes(const frs_world_t* world) {
+  if (world == NULL) {
+    return 0u;
+  }
+  size_t bytes = sizeof(*world);
+  if (world->colmap != NULL) {
+    bytes += sizeof(frs_collision_map_t) +
+             (size_t)world->cfg.map_width * (size_t)world->cfg.map_height *
+                 sizeof(frs_collision_flag_t);
+  }
+  if (world->varstore != NULL) {
+    bytes += (size_t)world->cfg.max_varps * sizeof(int32_t) +
+             (size_t)world->cfg.max_varbits * sizeof(frs_varbit_def_t);
+  }
+  bytes += (size_t)world->cfg.max_agents *
+           (2u * sizeof(frs_agent_state_t) + sizeof(frs_agent_runtime_t));
+  bytes += (size_t)world->cfg.max_npcs * sizeof(frs_npc_state_t);
+  bytes += (size_t)world->hitsplat_cap * sizeof(frs_pending_hitsplat_t);
+  bytes += (size_t)world->event_cap * sizeof(frs_tick_event_t);
+  return bytes;
+}
+
 frs_varstore_t* frs_world_varstore(frs_world_t* world) {
   return (world != NULL) ? world->varstore : NULL;
 }
@@ -392,7 +460,7 @@ frs_status_t frs_world_add_agent(frs_world_t* world, const frs_agent_state_t* in
   if (world->agent_count >= world->cfg.max_agents) {
     return FRS_ERR_CAPACITY;
   }
-  if (!frs_colmap_in_bounds(world->colmap, initial_state->pos.x, initial_state->pos.y)) {
+  if (!frs_colmap_in_bounds(world_ro_colmap(world), initial_state->pos.x, initial_state->pos.y)) {
     return FRS_ERR_OOB;
   }
 
@@ -426,7 +494,7 @@ frs_status_t frs_world_add_npc(frs_world_t* world, const frs_npc_spec_t* spec,
   if (world->npc_count >= world->cfg.max_npcs) {
     return FRS_ERR_CAPACITY;
   }
-  if (!frs_colmap_in_bounds(world->colmap, spawn_pos.x, spawn_pos.y)) {
+  if (!frs_colmap_in_bounds(world_ro_colmap(world), spawn_pos.x, spawn_pos.y)) {
     return FRS_ERR_OOB;
   }
 
@@ -462,7 +530,8 @@ frs_status_t frs_world_agent_walk_to(frs_world_t* world, uint32_t agent_id,
   if (agent_id >= world->agent_count) {
     return FRS_ERR_NOT_FOUND;
   }
-  if (!frs_colmap_in_bounds(world->colmap, goal_x, goal_y)) {
+  const frs_collision_map_t* map = world_ro_colmap(world);
+  if (!frs_colmap_in_bounds(map, goal_x, goal_y)) {
     return FRS_ERR_OOB;
   }
 
@@ -475,7 +544,7 @@ frs_status_t frs_world_agent_walk_to(frs_world_t* world, uint32_t agent_id,
   int32_t xs[FRS_AGENT_PATH_CAP];
   int32_t ys[FRS_AGENT_PATH_CAP];
   int32_t n = frs_colmap_bfs_path(
-      world->colmap, agent->pos.x, agent->pos.y, goal_x, goal_y,
+      map, agent->pos.x, agent->pos.y, goal_x, goal_y,
       0, 1, 4096, xs, ys, (int32_t)FRS_AGENT_PATH_CAP);
   rt->path_head = 0u;
   rt->path_len  = 0u;
@@ -632,7 +701,8 @@ frs_status_t frs_world_step_tick(frs_world_t* world) {
         continue;
       }
 
-      if (!is_melee_adjacent(world->colmap, agent->pos, npc->pos)) {
+      const frs_collision_map_t* map = world_ro_colmap(world);
+      if (!is_melee_adjacent(map, agent->pos, npc->pos)) {
         int need_repath = (rt->path_head >= rt->path_len) ||
                           (rt->has_target_last_pos == 0) ||
                           (rt->target_npc_last_pos.x != npc->pos.x) ||
@@ -647,8 +717,8 @@ frs_status_t frs_world_step_tick(frs_world_t* world) {
             cand.x     = npc->pos.x + kAdjOffsets[k][0];
             cand.y     = npc->pos.y + kAdjOffsets[k][1];
             cand.plane = npc->pos.plane;
-            if (frs_colmap_in_bounds(world->colmap, cand.x, cand.y) &&
-                is_melee_adjacent(world->colmap, cand, npc->pos)) {
+            if (frs_colmap_in_bounds(map, cand.x, cand.y) &&
+                is_melee_adjacent(map, cand, npc->pos)) {
               gxs[gcount] = cand.x;
               gys[gcount] = cand.y;
               gcount++;
@@ -660,7 +730,7 @@ frs_status_t frs_world_step_tick(frs_world_t* world) {
             int32_t xs[FRS_AGENT_PATH_CAP];
             int32_t ys[FRS_AGENT_PATH_CAP];
             int32_t n = frs_colmap_bfs_path_to_any(
-                world->colmap, agent->pos.x, agent->pos.y, gxs, gys, gcount,
+                map, agent->pos.x, agent->pos.y, gxs, gys, gcount,
                 0, 0, 4096, xs, ys, (int32_t)FRS_AGENT_PATH_CAP);
             if (n > 0) {
               for (int32_t k = 0; k < n; ++k) {
@@ -677,7 +747,7 @@ frs_status_t frs_world_step_tick(frs_world_t* world) {
         move_agent_one_tick(world, aid);
       }
 
-      if (is_melee_adjacent(world->colmap, agent->pos, npc->pos) && agent->attack_cooldown == 0) {
+      if (is_melee_adjacent(map, agent->pos, npc->pos) && agent->attack_cooldown == 0) {
         int32_t atk_s = 0, str_s = 0, def_s = 0;
         style_bonuses(agent->style, &atk_s, &str_s, &def_s);
         int32_t eff_atk  = frs_combat_effective_level(agent->attack_lvl, atk_s, 1.0);
@@ -773,7 +843,7 @@ frs_status_t frs_world_step_tick(frs_world_t* world) {
           continue;
         }
       }
-      if (frs_colmap_can_step_npc(world->colmap, npc->pos.x, npc->pos.y, dx, dy)) {
+      if (frs_colmap_can_step_npc(world_ro_colmap(world), npc->pos.x, npc->pos.y, dx, dy)) {
         npc->pos.x = nx;
         npc->pos.y = ny;
       }

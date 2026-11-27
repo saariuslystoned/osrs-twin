@@ -530,6 +530,7 @@ typedef struct frs_collision_map frs_collision_map_t;
 typedef struct frs_varstore      frs_varstore_t;
 typedef struct frs_world         frs_world_t;
 typedef struct frs_world_graph   frs_world_graph_t;
+typedef struct frs_vec_env       frs_vec_env_t;
 
 /* =========================================================================
  * v0.3 PvM Combat Triangle: Ranged, Magic, Protection Prayers & Eating
@@ -752,11 +753,21 @@ frs_status_t    frs_varstore_set_varbit(frs_varstore_t* store, uint32_t varbit_i
  * Deterministic 600 ms Tick World Kernel API
  * ========================================================================= */
 
-frs_world_t*         frs_world_create(const frs_twin_config_t* cfg);
-void                 frs_world_destroy(frs_world_t* world);
-frs_status_t         frs_world_reset(frs_world_t* world, uint64_t seed);
-frs_collision_map_t* frs_world_colmap(frs_world_t* world);
-frs_varstore_t*      frs_world_varstore(frs_world_t* world);
+frs_world_t*               frs_world_create(const frs_twin_config_t* cfg);
+/*
+ * Create a world borrowing an immutable read-only shared collision map.
+ * The caller owns `shared_map` and must keep it alive for the world's lifetime.
+ * Passing max_varps=0 and max_varbits=0 skips varstore allocation for compact RL worlds.
+ */
+frs_world_t*               frs_world_create_shared(const frs_twin_config_t* cfg,
+                                                   const frs_collision_map_t* shared_map);
+void                       frs_world_destroy(frs_world_t* world);
+frs_status_t               frs_world_reset(frs_world_t* world, uint64_t seed);
+frs_collision_map_t*       frs_world_colmap(frs_world_t* world);
+const frs_collision_map_t* frs_world_colmap_const(const frs_world_t* world);
+int                        frs_world_uses_shared_colmap(const frs_world_t* world);
+size_t                     frs_world_memory_bytes(const frs_world_t* world);
+frs_varstore_t*            frs_world_varstore(frs_world_t* world);
 
 frs_status_t         frs_world_add_agent(frs_world_t* world, const frs_agent_state_t* initial_state,
                                          uint32_t* out_agent_id);
@@ -777,6 +788,62 @@ frs_status_t         frs_world_get_npc(const frs_world_t* world, uint32_t npc_id
 uint32_t             frs_world_event_count(const frs_world_t* world);
 frs_status_t         frs_world_get_event(const frs_world_t* world, uint32_t index,
                                          frs_tick_event_t* out_event);
+
+/* =========================================================================
+ * Vectorized Multi-World C11 RL Environment API (pthreads, GIL-free)
+ * ========================================================================= */
+
+#define FRS_VEC_OBS_DIM 12u
+
+typedef enum frs_vec_action {
+  FRS_VEC_ACT_NOOP           = 0,
+  FRS_VEC_ACT_WALK_W         = 1,
+  FRS_VEC_ACT_WALK_E         = 2,
+  FRS_VEC_ACT_WALK_S         = 3,
+  FRS_VEC_ACT_WALK_N         = 4,
+  FRS_VEC_ACT_WALK_SW        = 5,
+  FRS_VEC_ACT_WALK_SE        = 6,
+  FRS_VEC_ACT_WALK_NW        = 7,
+  FRS_VEC_ACT_WALK_NE        = 8,
+  FRS_VEC_ACT_ATTACK_NEAREST = 9,
+  FRS_VEC_ACT_COUNT          = 10
+} frs_vec_action_t;
+
+typedef struct frs_vec_config {
+  uint32_t num_envs;
+  uint32_t num_threads;            /* Persistent pthread pool size (0 or 1 = single-threaded) */
+  uint32_t max_ticks_per_episode;  /* Auto-reset episode horizon (0 = unlimited) */
+  uint64_t base_seed;              /* Per-env deterministic seed = base_seed + env_id */
+  int      share_colmap;           /* 1 = share one read-only CollisionMap across all worlds */
+  int      enable_npc_wander;      /* 1 = NPCs wander inside bounds */
+  uint32_t map_width;              /* Default 64 */
+  uint32_t map_height;             /* Default 64 */
+  uint32_t npcs_per_env;           /* Default 4 */
+} frs_vec_config_t;
+
+frs_vec_config_t frs_vec_config_default(uint32_t num_envs);
+frs_vec_env_t*   frs_vec_env_create(const frs_vec_config_t* cfg,
+                                    const frs_collision_map_t* external_shared_map);
+void             frs_vec_env_destroy(frs_vec_env_t* vec);
+uint32_t         frs_vec_env_num_envs(const frs_vec_env_t* vec);
+uint32_t         frs_vec_env_obs_dim(const frs_vec_env_t* vec);
+int              frs_vec_env_uses_shared_colmap(const frs_vec_env_t* vec);
+size_t           frs_vec_env_memory_bytes(const frs_vec_env_t* vec);
+
+frs_status_t     frs_vec_env_reset(frs_vec_env_t* vec, uint64_t base_seed, float* out_obs);
+frs_status_t     frs_vec_env_step(frs_vec_env_t* vec,
+                                  const int32_t* actions,
+                                  float* out_obs,
+                                  float* out_rewards,
+                                  uint8_t* out_dones,
+                                  uint32_t num_threads);
+frs_status_t     frs_vec_env_step_n(frs_vec_env_t* vec,
+                                    const int32_t* actions,
+                                    uint32_t steps,
+                                    float* out_obs,
+                                    float* out_rewards,
+                                    uint8_t* out_dones,
+                                    uint32_t num_threads);
 
 #ifdef __cplusplus
 }

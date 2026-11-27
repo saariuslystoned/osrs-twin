@@ -37,6 +37,12 @@ from .env import (
     create_lumbridge_chicken_pen,
     make_lumbridge_chicken_env,
 )
+from .vec_env import (
+    ACT_ATTACK_NEAREST,
+    ACT_NOOP,
+    FRS_VEC_OBS_DIM,
+    OSRSVecEnv,
+)
 from .pathfinding import (
     LOS_INTERMEDIATE_E,
     LOS_INTERMEDIATE_N,
