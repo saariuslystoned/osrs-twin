@@ -84,6 +84,7 @@ VALID_DOMAINS = {
     "travel-sim",
     "account-mpc",
     "ui-lag-sim",
+    "combat-order-sim",
     "collision",
     "combat",
     "decoders",
@@ -2702,6 +2703,37 @@ def run_ui_lag_sim(
     return verdict
 
 
+def run_combat_order_sim(
+    *,
+    atk: int = 1,
+    str_lvl: int = 1,
+    def_lvl: int = 1,
+    pray: int = 1,
+    rng: int = 1,
+    mag: int = 1,
+    target: str = "both",
+    mock: bool = True,
+) -> Dict[str, Any]:
+    """Run exact Dijkstra DP combat skill-order & multi-skill synergy simulator."""
+    from sim.combat_order_sim import run_combat_order_sim_verdict
+
+    verdict = run_combat_order_sim_verdict(
+        atk=atk,
+        str_lvl=str_lvl,
+        def_lvl=def_lvl,
+        pray=pray,
+        rng=rng,
+        mag=mag,
+        target=target,
+        mock=bool(mock),
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
 # =============================================================================
 # Human Formatting & CLI Entrypoint
 # =============================================================================
@@ -3134,6 +3166,85 @@ def _print_ui_lag_sim_human(verdict: Dict[str, Any]) -> None:
         print(f"  fault: {verdict['fault_reason']}")
 
 
+def _print_combat_order_sim_human(verdict: Dict[str, Any]) -> None:
+    m = verdict["metrics"]
+    st = m["start_stats"]
+    ta = m["target_a_melee_dp"]
+    cmp_a = ta["comparison"]
+    status = "PASS" if verdict["pass"] else "FAIL"
+    print(
+        f"freerunescape-twin combat-order-sim: {status} "
+        f"(start={st['atk']}/{st['str']}/{st['def']}/P{st['pray']}/R{st['rng']}/M{st['mag']}, "
+        f"target={m['target_mode']}, dp_states={ta['states_expanded']}, eval_ms={verdict['eval_ms']})"
+    )
+    print("\n  [Target A: Melee -> 99/99/99 (+ Piety 70) — DP Optimal vs Baselines]")
+    print(f"  Exact DP Optimal Interleaving : {cmp_a['dp_optimal_hours']:6.2f} h")
+    print(
+        f"  Heuristic (60 Atk -> 99 Str)  : {cmp_a['heuristic_dscim_str99_hours']:6.2f} h "
+        f"(DP saves {cmp_a['hours_saved_vs_heuristic_dscim_str99']:+.2f} h)"
+    )
+    print(
+        f"  Balanced (+10 alternating)    : {cmp_a['balanced_10_hours']:6.2f} h "
+        f"(DP saves {cmp_a['hours_saved_vs_balanced_10']:+.2f} h / {cmp_a['pct_faster_vs_balanced_10']:.1f}% faster)"
+    )
+    print(
+        f"  Naive Attack-First (99->99->99): {cmp_a['naive_atk_first_hours']:6.2f} h "
+        f"(DP saves {cmp_a['hours_saved_vs_naive_atk_first']:+.2f} h / {cmp_a['pct_faster_vs_naive_atk_first']:.1f}% faster)"
+    )
+    print(
+        f"  Naive Str-First (99->99->99)  : {cmp_a['naive_str_first_hours']:6.2f} h "
+        f"(DP saves {cmp_a['hours_saved_vs_naive_str_first']:+.2f} h / {cmp_a['pct_faster_vs_naive_str_first']:.1f}% faster)"
+    )
+
+    print("\n  [DP-Optimal Melee Staircase]")
+    for step in ta["staircase"]:
+        es = step["end_stats"]
+        print(
+            f"  Step {step['step']:2d}: {step['action']:22s} {step['from_level']:2d}->{step['to_level']:2d} "
+            f"| {step['hours']:5.2f}h (cum {step['cumulative_hours']:6.2f}h) "
+            f"| {step['xp_per_hr']/1000.0:6.1f}k/h "
+            f"| stats={es['atk']}/{es['str']}/{es['def']}/P{es['pray']} "
+            f"| {step['gear']}"
+        )
+
+    print("\n  [Attack vs Strength Breakpoints (Low-Def NMZ/Crabs vs High-Def Slayer/Vyres)]")
+    for bp in m["attack_vs_strength_breakpoints"]:
+        print(
+            f"  {bp['atk_from']:2d}->{bp['atk_to']:2d} (Str {bp['ref_str']:2d}): "
+            f"Atk +{bp['low_def_atk_dps_gain_pct']:5.1f}% vs Str +{bp['low_def_str_dps_gain_pct']:4.1f}% (low-def) "
+            f"| High-def Atk +{bp['high_def_atk_dps_gain_pct']:5.1f}% "
+            f"| {bp['recommendation']} — {bp['breakpoint']}"
+        )
+
+    suites = m.get("target_b_full_suite", {})
+    if "quest_cape" in suites:
+        qc = suites["quest_cape"]
+        s = qc["strategies"]
+        print("\n  [Target B1: Quest Cape Readiness (75/75/70/P70/R75/M75)]")
+        print(
+            f"  Naive Sequential: {s['naive_sequential_hours']:.2f}h "
+            f"| DP + Zero-Time Alch + Chinning: {s['dp_plus_synergy_hours']:.2f}h "
+            f"(saves {qc['hours_saved_vs_naive']:.2f}h total, {qc['hours_saved_from_zero_time_alch']:.2f}h from 0-time Alch)"
+        )
+    if "max_combat" in suites:
+        mc = suites["max_combat"]
+        s = mc["strategies"]
+        syn = mc["synergy_savings"]
+        print("\n  [Target B2: Max Combat (99/99/99/P74/R99/M99) — Multi-Skill Synergy]")
+        print(f"  Naive Sequential All 99s            : {s['naive_sequential_all_99_hours']:6.2f} h")
+        print(f"  DP Melee + Melee Def + Std Mag/Rng  : {s['dp_melee_standard_magic_ranged_hours']:6.2f} h")
+        print(f"  DP + Def Burst/Barrage (70->99)     : {s['def_burst_barrage_70_99_plus_alch70_hours']:6.2f} h (passive Def -> Lv {syn['def_level_reached_from_mag_70_99_alone']})")
+        print(f"  DP + Alch 80 + Def Burst (80->99)   : {s['def_burst_barrage_80_99_plus_alch80_hours']:6.2f} h (passive Def -> Lv {syn['def_level_reached_from_mag_80_99_alone']})")
+        print(f"  Winner ({s['winner']}): {s['winner_hours']:6.2f} h")
+        print(
+            f"  Savings: {syn['synergy_hours_saved_vs_melee_defence']:.2f}h vs melee Def 70->99 "
+            f"({syn['pure_melee_def_70_99_hours']:.2f}h eliminated) "
+            f"| {syn['total_hours_saved_vs_naive_sequential']:.2f}h vs naive sequential!"
+        )
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="freerunescape-twin",
@@ -3334,6 +3445,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_ul.add_argument("--mock", action="store_true", help="Run strictly offline (default)")
     p_ul.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
     p_ul.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_co = sub.add_parser(
+        "combat-order-sim",
+        help="Exact Dijkstra DP optimal combat skill-order & Defensive Burst/Chinning synergy simulator",
+    )
+    p_co.add_argument("--atk", type=int, default=1, help="Starting Attack level (default: 1)")
+    p_co.add_argument("--str", dest="str_lvl", type=int, default=1, help="Starting Strength level (default: 1)")
+    p_co.add_argument("--def", dest="def_lvl", type=int, default=1, help="Starting Defence level (default: 1)")
+    p_co.add_argument("--pray", type=int, default=1, help="Starting Prayer level (default: 1)")
+    p_co.add_argument("--rng", type=int, default=1, help="Starting Ranged level (default: 1)")
+    p_co.add_argument("--mag", type=int, default=1, help="Starting Magic level (default: 1)")
+    p_co.add_argument(
+        "--target",
+        choices=["quest_cape", "max_combat", "both"],
+        default="both",
+        help="Combat target suite (default: both)",
+    )
+    p_co.add_argument("--mock", action="store_true", help="Run strictly offline (default)")
+    p_co.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
@@ -3650,6 +3780,23 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(verdict, indent=2))
         else:
             _print_ui_lag_sim_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "combat-order-sim":
+        verdict = run_combat_order_sim(
+            atk=ns.atk,
+            str_lvl=ns.str_lvl,
+            def_lvl=ns.def_lvl,
+            pray=ns.pray,
+            rng=ns.rng,
+            mag=ns.mag,
+            target=ns.target,
+            mock=True,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_combat_order_sim_human(verdict)
         return 0 if verdict["pass"] else 1
 
     if ns.command == "validate-verdict":

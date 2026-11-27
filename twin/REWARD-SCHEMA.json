@@ -42,6 +42,7 @@
         "travel-sim",
         "account-mpc",
         "ui-lag-sim",
+        "combat-order-sim",
         "collision",
         "combat",
         "decoders",
