@@ -19,6 +19,10 @@
  * Compile-Time ABI _Static_assert Checks
  * ========================================================================= */
 
+/* Compile-time API version check (v0.2) */
+_Static_assert(FRS_API_VERSION_MAJOR == 0u, "FRS_API_VERSION_MAJOR must be 0");
+_Static_assert(FRS_API_VERSION_MINOR == 2u, "FRS_API_VERSION_MINOR must be 2");
+
 #if defined(__LP64__) || defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__)
 _Static_assert(sizeof(frs_rt7_functor_t) == 0xC0u, "frs_rt7_functor_t size must be 0xC0 (192 B)");
 _Static_assert(_Alignof(frs_rt7_functor_t) == 16u, "frs_rt7_functor_t alignment must be 16 B");
@@ -374,10 +378,112 @@ static void test_world_combat_and_respawn(void) {
   frs_world_destroy(world);
 }
 
+static void test_colmap_bulk_load(void) {
+  const uint32_t W = 64u;
+  const uint32_t H = 64u;
+  const uint32_t N = W * H;
+
+  frs_collision_map_t* map = frs_colmap_create(W, H);
+  CHECK(map != NULL, "bulk colmap create 64x64");
+
+  frs_collision_flag_t* dense = (frs_collision_flag_t*)calloc((size_t)N, sizeof(frs_collision_flag_t));
+  frs_collision_flag_t* dumped = (frs_collision_flag_t*)calloc((size_t)N, sizeof(frs_collision_flag_t));
+  CHECK(dense != NULL && dumped != NULL, "allocate 64x64 dense buffers");
+
+  /* Populate diverse 32-bit flags across 64x64 region */
+  uint32_t expected_wr = 0u;
+  uint32_t expected_loc = 0u;
+  uint32_t expected_roof = 0u;
+  uint32_t expected_nonzero = 0u;
+  for (uint32_t y = 0u; y < H; ++y) {
+    for (uint32_t x = 0u; x < W; ++x) {
+      frs_collision_flag_t fl = FRS_COL_NONE;
+      if (x < 6u) {
+        fl |= FRS_COL_WR_GRND;
+        expected_wr++;
+      }
+      if (x == 10u && y < 20u) {
+        fl |= (FRS_COL_LOC | FRS_COL_VIS_LOC);
+        expected_loc++;
+      }
+      if (x >= 20u && x < 25u && y >= 20u && y < 24u) {
+        fl |= FRS_COL_ROOF;
+        expected_roof++;
+      }
+      if (fl != FRS_COL_NONE) {
+        expected_nonzero++;
+      }
+      dense[x * H + y] = fl;
+    }
+  }
+
+  /* Error checks for load_dense & dump_dense */
+  CHECK(frs_colmap_load_dense(NULL, dense, N) == FRS_ERR_INVALID_ARG, "load_dense NULL map");
+  CHECK(frs_colmap_load_dense(map, NULL, N) == FRS_ERR_INVALID_ARG, "load_dense NULL flags");
+  CHECK(frs_colmap_load_dense(map, dense, N - 1u) == FRS_ERR_INVALID_ARG, "load_dense wrong count");
+  CHECK(frs_colmap_dump_dense(NULL, dumped, N) == FRS_ERR_INVALID_ARG, "dump_dense NULL map");
+  CHECK(frs_colmap_dump_dense(map, NULL, N) == FRS_ERR_INVALID_ARG, "dump_dense NULL out");
+  CHECK(frs_colmap_dump_dense(map, dumped, N + 1u) == FRS_ERR_INVALID_ARG, "dump_dense wrong count");
+
+  /* Valid dense load & bit-exact dump roundtrip */
+  CHECK(frs_colmap_load_dense(map, dense, N) == FRS_OK, "load_dense 64x64 OK");
+  CHECK(frs_colmap_get(map, 10, 5) == (FRS_COL_LOC | FRS_COL_VIS_LOC),
+        "load_dense column-major lookup (10,5)");
+  CHECK(frs_colmap_get(map, 5, 10) == FRS_COL_WR_GRND,
+        "load_dense column-major lookup (5,10)");
+  CHECK(frs_colmap_dump_dense(map, dumped, N) == FRS_OK, "dump_dense 64x64 OK");
+  CHECK(memcmp(dense, dumped, (size_t)N * sizeof(frs_collision_flag_t)) == 0,
+        "dense load -> dump bit-exact roundtrip");
+
+  /* count_matching checks */
+  CHECK(frs_colmap_count_matching(NULL, FRS_COL_WR_GRND) == 0u, "count_matching NULL map -> 0");
+  CHECK(frs_colmap_count_matching(map, FRS_COL_WR_GRND) == expected_wr, "count_matching WR_GRND");
+  CHECK(frs_colmap_count_matching(map, FRS_COL_LOC) == expected_loc, "count_matching LOC");
+  CHECK(frs_colmap_count_matching(map, FRS_COL_ROOF) == expected_roof, "count_matching ROOF");
+  CHECK(frs_colmap_count_matching(map, FRS_COL_NONE) == expected_nonzero, "count_matching mask=0 non-zero");
+
+  /* load_sparse checks: clear_first=1, merge clear_first=0, OOB & NULL guards */
+  uint16_t sp_xs[3] = {1u, 15u, 63u};
+  uint16_t sp_ys[3] = {2u, 30u, 63u};
+  frs_collision_flag_t sp_fl[3] = {
+      FRS_COL_W_N | FRS_COL_V_N,
+      FRS_COL_LOC | FRS_COL_ROOF,
+      FRS_COL_WR_GRND
+  };
+  CHECK(frs_colmap_load_sparse(NULL, sp_xs, sp_ys, sp_fl, 3u, 1) == FRS_ERR_INVALID_ARG, "load_sparse NULL map");
+  CHECK(frs_colmap_load_sparse(map, NULL, sp_ys, sp_fl, 3u, 1) == FRS_ERR_INVALID_ARG, "load_sparse NULL xs");
+  CHECK(frs_colmap_load_sparse(map, sp_xs, NULL, sp_fl, 3u, 1) == FRS_ERR_INVALID_ARG, "load_sparse NULL ys");
+  CHECK(frs_colmap_load_sparse(map, sp_xs, sp_ys, NULL, 3u, 1) == FRS_ERR_INVALID_ARG, "load_sparse NULL flags");
+
+  CHECK(frs_colmap_load_sparse(map, sp_xs, sp_ys, sp_fl, 3u, 1) == FRS_OK, "load_sparse clear_first=1 OK");
+  CHECK(frs_colmap_count_matching(map, FRS_COL_NONE) == 3u, "load_sparse cleared prior flags");
+  CHECK(frs_colmap_get(map, 1, 2) == (FRS_COL_W_N | FRS_COL_V_N), "sparse tile 0");
+  CHECK(frs_colmap_get(map, 15, 30) == (FRS_COL_LOC | FRS_COL_ROOF), "sparse tile 1");
+  CHECK(frs_colmap_get(map, 63, 63) == FRS_COL_WR_GRND, "sparse tile 2");
+
+  /* Merge without clearing (clear_first=0) */
+  uint16_t sp2_x[1] = {40u};
+  uint16_t sp2_y[1] = {41u};
+  frs_collision_flag_t sp2_fl[1] = {FRS_COL_W_E};
+  CHECK(frs_colmap_load_sparse(map, sp2_x, sp2_y, sp2_fl, 1u, 0) == FRS_OK, "load_sparse clear_first=0 OK");
+  CHECK(frs_colmap_count_matching(map, FRS_COL_NONE) == 4u, "load_sparse preserved existing tiles");
+  CHECK(frs_colmap_get(map, 40, 41) == FRS_COL_W_E, "sparse merged tile");
+
+  /* Out-of-bounds tuple rejected with FRS_ERR_OOB */
+  uint16_t oob_x[1] = {64u};
+  uint16_t oob_y[1] = {0u};
+  CHECK(frs_colmap_load_sparse(map, oob_x, oob_y, sp2_fl, 1u, 0) == FRS_ERR_OOB, "load_sparse OOB rejected");
+
+  free(dense);
+  free(dumped);
+  frs_colmap_destroy(map);
+}
+
 int main(void) {
   test_defaults_and_hashes();
   test_ge_tax();
   test_collision_map();
+  test_colmap_bulk_load();
   test_varstore();
   test_world_combat_and_respawn();
   printf("[PASS] test_c11_abi: %d runtime checks + all compile-time _Static_asserts verified\n",

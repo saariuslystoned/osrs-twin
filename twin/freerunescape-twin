@@ -69,6 +69,9 @@ VALID_DOMAINS = {
     "hal-check",
     "bench",
     "emit-trace",
+    "eval-rl",
+    "parity-live",
+    "render-viewer",
     "collision",
     "combat",
     "decoders",
@@ -81,6 +84,7 @@ VALID_TARGETS = {
     "c11-kernel",
     "python-fallback",
     "osrs-twin-v01",
+    "osrs-twin-v02",
 }
 
 DINK_EVENT_TYPES = {
@@ -2238,6 +2242,133 @@ def run_self_test(lib: Optional[ctypes.CDLL]) -> Dict[str, Any]:
 
 
 # =============================================================================
+# Subcommands v0.2: eval-rl, parity-live, render-viewer
+# =============================================================================
+
+
+def run_eval_rl(
+    *,
+    ticks: int = 300,
+    agents: int = 1,
+    sqlite_path: Optional[Path] = None,
+    region_key: str = "50_50",
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Run deterministic 4-policy RL/GRPO + Copilot MCP eval via ``sim.rl_eval``."""
+    from sim.rl_eval import run_rl_eval
+
+    verdict = run_rl_eval(
+        ticks=ticks,
+        agents=agents,
+        sqlite_path=sqlite_path,
+        region_key=region_key,
+        seed=seed,
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
+def run_parity_live(
+    *,
+    dink_path: Optional[Path] = None,
+    wikisync_path: Optional[Path] = None,
+    observer_path: Optional[Path] = None,
+    sqlite_path: Optional[Path] = None,
+    mock: bool = False,
+) -> Dict[str, Any]:
+    """Run 6-check live or mock telemetry parity via ``tools.twin_parity_bridge``."""
+    t0 = time.perf_counter()
+    try:
+        from tools.twin_parity_bridge import (
+            evaluate_live_parity,
+            load_dink_jsonl,
+            load_wikisync_snapshot,
+        )
+    except Exception as exc:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "domain": "parity-live",
+            "target": "host-mock",
+            "workload": "parity-live-bridge",
+            "mock_mode": True,
+            "pass": False,
+            "reward": -1.0,
+            "fault_reason": f"tools.twin_parity_bridge unavailable: {exc}",
+            "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+            "checks": {"bridge_loaded": False},
+            "metrics": {},
+            "diagnostics": [
+                {
+                    "code": "BRIDGE_IMPORT_ERR",
+                    "severity": "error",
+                    "field": "tools.twin_parity_bridge",
+                    "message": str(exc),
+                }
+            ],
+        }
+
+    use_mock = bool(mock or (dink_path is None and wikisync_path is None and observer_path is None))
+    dink_events = None
+    wikisync_snapshot = None
+    observer_records = None
+
+    if not use_mock:
+        if dink_path is not None:
+            dink_events = load_dink_jsonl(dink_path)
+        if wikisync_path is not None:
+            wikisync_snapshot = load_wikisync_snapshot(wikisync_path)
+        if observer_path is not None:
+            observer_records = [
+                json.loads(ln)
+                for ln in Path(observer_path).read_text(encoding="utf-8").splitlines()
+                if ln.strip()
+            ]
+
+    verdict = evaluate_live_parity(
+        dink_events=dink_events,
+        wikisync_snapshot=wikisync_snapshot,
+        observer_records=observer_records,
+        sqlite_regions_path=sqlite_path,
+        mock_mode=use_mock,
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
+def run_render_viewer(
+    *,
+    ticks: int = 120,
+    agents: int = 4,
+    out_path: Path = Path("/tmp/freerunescape-viewer/index.html"),
+    sqlite_path: Optional[Path] = None,
+    region_key: str = "50_50",
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Generate self-contained HTML5 Canvas 2D Twin Replay Viewer via ``twin.viewer``."""
+    from twin.viewer import write_viewer_bundle
+
+    verdict = write_viewer_bundle(
+        out_path=out_path,
+        ticks=ticks,
+        agents=agents,
+        sqlite_path=sqlite_path,
+        region_key=region_key,
+        seed=seed,
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
+# =============================================================================
 # Human Formatting & CLI Entrypoint
 # =============================================================================
 
@@ -2301,10 +2432,63 @@ def _print_emit_trace_human(verdict: Dict[str, Any]) -> None:
     print(f"  observer_trace.jsonl  : {m['observer_record_count']} ticks ({OBSERVER_SCHEMA_VERSION})")
 
 
+def _print_eval_rl_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict["metrics"]
+    print(
+        f"freerunescape-twin eval-rl ({m['backend']}): {status} "
+        f"(map={m['map']['region_key']}, agents={m['agents']}, ticks={m['ticks']}, "
+        f"reward={verdict['reward']}, eval_ms={verdict['eval_ms']})"
+    )
+    for pname in m["policy_ranking"]:
+        p = m["policies"][pname]
+        print(
+            f"  {pname:18s}: kills={p['kills']:3d} xp={p['xp_total']:7.1f} "
+            f"xp/h={p['xp_per_hour']:8.1f} bumps={p['wall_bumps']:3d} "
+            f"los={p['los_clear_ratio']:.2f} reward={p['scalar_reward']:+.3f} "
+            f"({p['ticks_per_sec']:,.0f} tps)"
+        )
+    cp = m["copilot_eval"]
+    mc = cp["monte_carlo"]
+    print(
+        f"  copilot-eval      : {'PASS' if cp['pass'] else 'FAIL'} "
+        f"(flips={cp['flips_checked']}, MC {mc['swings']} swings hit={mc['empirical_hit_chance']:.4f} "
+        f"vs {mc['theoretical_hit_chance']:.4f}, avg_dmg={mc['empirical_avg_damage']:.3f} "
+        f"vs {mc['theoretical_avg_damage']:.3f})"
+    )
+
+
+def _print_parity_live_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    print(
+        f"freerunescape-twin parity-live (mock={verdict['mock_mode']}): {status} "
+        f"(reward={verdict['reward']}, eval_ms={verdict['eval_ms']})"
+    )
+    for k, v in verdict.get("checks", {}).items():
+        if isinstance(v, dict) and "pass" in v:
+            tag = "PASS" if v["pass"] else "FAIL"
+            print(f"  [{tag}] {k}")
+        else:
+            print(f"  {k}: {v}")
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
+def _print_render_viewer_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict["metrics"]
+    es = m.get("episode_stats", {})
+    print(
+        f"freerunescape-twin render-viewer: {status} -> {m['out_path']} "
+        f"({m['bytes_written']:,} B, {m['width']}x{m['height']} {m['region_key']}, "
+        f"{m['ticks']}t/{m['agents']}a, kills={es.get('total_kills', 0)}, xp={es.get('total_xp', 0)})"
+    )
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="freerunescape-twin",
-        description="Unified Clean-Room FreeRuneScape Digital Twin CLI (v0.1, offline mock_mode=1)",
+        description="Unified Clean-Room FreeRuneScape Digital Twin CLI (v0.2, offline mock_mode=1)",
     )
     sub = p.add_subparsers(dest="command", required=True)
 
@@ -2330,6 +2514,36 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_hc = sub.add_parser("hal-check", help="Validate 0xC0 render functor & 5 core std140 UBO layouts/hashes")
     p_hc.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_rl = sub.add_parser("eval-rl", help="Run 4-policy RL/GRPO + OSRS Copilot MCP evaluation harness")
+    p_rl.add_argument("--ticks", type=int, default=300, help="Episode tick count per policy (default: 300)")
+    p_rl.add_argument("--agents", type=int, default=1, help="Concurrent agent count (default: 1)")
+    p_rl.add_argument("--sqlite", type=Path, default=None, help="Optional OpenRS2 SQLite collision cache path")
+    p_rl.add_argument("--region", default="50_50", help="Region key or label when using --sqlite (default: 50_50)")
+    p_rl.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_rl.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_pl = sub.add_parser("parity-live", help="Verify Dink/WikiSync/observer telemetry & region parity")
+    p_pl.add_argument("--dink", type=Path, default=None, help="Path to Dink JSONL file")
+    p_pl.add_argument("--wikisync", type=Path, default=None, help="Path to WikiSync JSON snapshot")
+    p_pl.add_argument("--observer", type=Path, default=None, help="Path to observer JSONL trace")
+    p_pl.add_argument("--sqlite", type=Path, default=None, help="Optional OpenRS2 SQLite collision cache path")
+    p_pl.add_argument("--mock", action="store_true", help="Run offline deterministic mock parity bundle")
+    p_pl.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_rv = sub.add_parser("render-viewer", help="Generate self-contained HTML5 Canvas 2D Twin Replay Viewer")
+    p_rv.add_argument("--ticks", type=int, default=120, help="Recorded episode tick count (default: 120)")
+    p_rv.add_argument("--agents", type=int, default=4, help="Concurrent agent count (default: 4)")
+    p_rv.add_argument(
+        "--out",
+        type=Path,
+        default=Path("/tmp/freerunescape-viewer/index.html"),
+        help="Output HTML file path (default: /tmp/freerunescape-viewer/index.html)",
+    )
+    p_rv.add_argument("--sqlite", type=Path, default=None, help="Optional OpenRS2 SQLite collision cache path")
+    p_rv.add_argument("--region", default="50_50", help="Region key or label when using --sqlite (default: 50_50)")
+    p_rv.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_rv.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
@@ -2378,6 +2592,49 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(verdict, indent=2))
         else:
             _print_hal_check_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "eval-rl":
+        verdict = run_eval_rl(
+            ticks=max(1, ns.ticks),
+            agents=max(1, ns.agents),
+            sqlite_path=ns.sqlite,
+            region_key=ns.region,
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_eval_rl_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "parity-live":
+        verdict = run_parity_live(
+            dink_path=ns.dink,
+            wikisync_path=ns.wikisync,
+            observer_path=ns.observer,
+            sqlite_path=ns.sqlite,
+            mock=ns.mock,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_parity_live_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "render-viewer":
+        verdict = run_render_viewer(
+            ticks=max(1, ns.ticks),
+            agents=max(1, ns.agents),
+            out_path=ns.out,
+            sqlite_path=ns.sqlite,
+            region_key=ns.region,
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_render_viewer_human(verdict)
         return 0 if verdict["pass"] else 1
 
     if ns.command == "validate-verdict":

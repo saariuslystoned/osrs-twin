@@ -110,6 +110,79 @@ void frs_colmap_clear_mask(frs_collision_map_t* map, int32_t x, int32_t y,
   map->flags[idx] &= ~mask;
 }
 
+frs_status_t frs_colmap_load_dense(frs_collision_map_t* map,
+                                   const frs_collision_flag_t* flags, uint32_t count) {
+  if (map == NULL || map->flags == NULL || flags == NULL) {
+    return FRS_ERR_INVALID_ARG;
+  }
+  size_t total = (size_t)map->width * (size_t)map->height;
+  if ((size_t)count != total) {
+    return FRS_ERR_INVALID_ARG;
+  }
+  memmove(map->flags, flags, total * sizeof(frs_collision_flag_t));
+  return FRS_OK;
+}
+
+frs_status_t frs_colmap_load_sparse(frs_collision_map_t* map,
+                                    const uint16_t* xs, const uint16_t* ys,
+                                    const frs_collision_flag_t* flags, uint32_t count,
+                                    int clear_first) {
+  if (map == NULL || map->flags == NULL) {
+    return FRS_ERR_INVALID_ARG;
+  }
+  if (count > 0u && (xs == NULL || ys == NULL || flags == NULL)) {
+    return FRS_ERR_INVALID_ARG;
+  }
+  for (uint32_t i = 0u; i < count; ++i) {
+    if ((uint32_t)xs[i] >= map->width || (uint32_t)ys[i] >= map->height) {
+      return FRS_ERR_OOB;
+    }
+  }
+  if (clear_first != 0) {
+    frs_colmap_clear(map);
+  }
+  for (uint32_t i = 0u; i < count; ++i) {
+    colmap_write_unchecked(map, (int32_t)xs[i], (int32_t)ys[i], flags[i]);
+  }
+  return FRS_OK;
+}
+
+frs_status_t frs_colmap_dump_dense(const frs_collision_map_t* map,
+                                   frs_collision_flag_t* out_flags, uint32_t count) {
+  if (map == NULL || map->flags == NULL || out_flags == NULL) {
+    return FRS_ERR_INVALID_ARG;
+  }
+  size_t total = (size_t)map->width * (size_t)map->height;
+  if ((size_t)count != total) {
+    return FRS_ERR_INVALID_ARG;
+  }
+  memmove(out_flags, map->flags, total * sizeof(frs_collision_flag_t));
+  return FRS_OK;
+}
+
+uint32_t frs_colmap_count_matching(const frs_collision_map_t* map,
+                                   frs_collision_flag_t mask) {
+  if (map == NULL || map->flags == NULL) {
+    return 0u;
+  }
+  size_t total = (size_t)map->width * (size_t)map->height;
+  uint32_t matched = 0u;
+  if (mask == 0u) {
+    for (size_t i = 0u; i < total; ++i) {
+      if (map->flags[i] != 0u) {
+        matched++;
+      }
+    }
+  } else {
+    for (size_t i = 0u; i < total; ++i) {
+      if ((map->flags[i] & mask) != 0u) {
+        matched++;
+      }
+    }
+  }
+  return matched;
+}
+
 static char normalize_side(char side) {
   if (side >= 'a' && side <= 'z') {
     return (char)(side - ('a' - 'A'));

@@ -6,6 +6,7 @@ pure-Python workflows continue to operate cleanly.
 
 from __future__ import annotations
 
+import array
 import ctypes
 from pathlib import Path
 from typing import List, Optional, Sequence, Tuple
@@ -200,6 +201,21 @@ def _configure_prototypes(lib: ctypes.CDLL) -> None:
     lib.frs_colmap_add.restype = None
     lib.frs_colmap_clear_mask.argtypes = [c_vp, c_i32, c_i32, c_u32]
     lib.frs_colmap_clear_mask.restype = None
+    lib.frs_colmap_load_dense.argtypes = [c_vp, ctypes.POINTER(c_u32), c_u32]
+    lib.frs_colmap_load_dense.restype = c_int
+    lib.frs_colmap_load_sparse.argtypes = [
+        c_vp,
+        ctypes.POINTER(ctypes.c_uint16),
+        ctypes.POINTER(ctypes.c_uint16),
+        ctypes.POINTER(c_u32),
+        c_u32,
+        c_int,
+    ]
+    lib.frs_colmap_load_sparse.restype = c_int
+    lib.frs_colmap_dump_dense.argtypes = [c_vp, ctypes.POINTER(c_u32), c_u32]
+    lib.frs_colmap_dump_dense.restype = c_int
+    lib.frs_colmap_count_matching.argtypes = [c_vp, c_u32]
+    lib.frs_colmap_count_matching.restype = c_u32
     lib.frs_colmap_add_cardinal_wall.argtypes = [c_vp, c_i32, c_i32, ctypes.c_char, c_int]
     lib.frs_colmap_add_cardinal_wall.restype = c_int
     lib.frs_colmap_remove_cardinal_wall.argtypes = [c_vp, c_i32, c_i32, ctypes.c_char]
@@ -358,6 +374,88 @@ class CCollisionMap:
 
     def clear_flag(self, x: int, y: int, mask: int) -> None:
         self._lib.frs_colmap_clear_mask(self._ptr, x, y, int(mask) & 0xFFFFFFFF)
+
+    def load_dense(self, flags: Sequence[int] | ctypes.Array) -> int:
+        """Bulk-load a column-major ``width * height`` array of 32-bit flags."""
+        count = len(flags)
+        if count == 0:
+            return int(self._lib.frs_colmap_load_dense(self._ptr, None, 0))
+        if isinstance(flags, ctypes.Array) and flags._type_ is ctypes.c_uint32:
+            buf = flags
+        elif isinstance(flags, array.array) and flags.typecode == "I" and flags.itemsize == 4:
+            buf = (ctypes.c_uint32 * count).from_buffer(flags)
+        else:
+            try:
+                arr = array.array("I", flags)
+                if arr.itemsize == 4:
+                    buf = (ctypes.c_uint32 * count).from_buffer(arr)
+                else:
+                    buf = (ctypes.c_uint32 * count)(*(int(v) & 0xFFFFFFFF for v in flags))
+            except (OverflowError, TypeError):
+                buf = (ctypes.c_uint32 * count)(*(int(v) & 0xFFFFFFFF for v in flags))
+        return int(self._lib.frs_colmap_load_dense(self._ptr, buf, count))
+
+    def load_sparse(
+        self,
+        xs: Sequence[int],
+        ys: Sequence[int],
+        flags: Sequence[int],
+        clear_first: bool = True,
+    ) -> int:
+        """Bulk-load sparse ``(x, y, flags)`` tuples into the collision map."""
+        count = len(xs)
+        if len(ys) != count or len(flags) != count:
+            raise ValueError("xs, ys, and flags must have equal lengths")
+        if count == 0:
+            return int(
+                self._lib.frs_colmap_load_sparse(
+                    self._ptr, None, None, None, 0, int(bool(clear_first))
+                )
+            )
+        for x, y in zip(xs, ys):
+            if x < 0 or x > 0xFFFF or y < 0 or y > 0xFFFF:
+                return -3  # FRS_ERR_OOB
+        try:
+            x_arr = array.array("H", xs)
+            y_arr = array.array("H", ys)
+            f_arr = array.array("I", flags)
+            if x_arr.itemsize == 2 and y_arr.itemsize == 2 and f_arr.itemsize == 4:
+                x_buf = (ctypes.c_uint16 * count).from_buffer(x_arr)
+                y_buf = (ctypes.c_uint16 * count).from_buffer(y_arr)
+                f_buf = (ctypes.c_uint32 * count).from_buffer(f_arr)
+            else:
+                x_buf = (ctypes.c_uint16 * count)(*xs)
+                y_buf = (ctypes.c_uint16 * count)(*ys)
+                f_buf = (ctypes.c_uint32 * count)(*(int(v) & 0xFFFFFFFF for v in flags))
+        except (OverflowError, TypeError):
+            x_buf = (ctypes.c_uint16 * count)(*(int(v) for v in xs))
+            y_buf = (ctypes.c_uint16 * count)(*(int(v) for v in ys))
+            f_buf = (ctypes.c_uint32 * count)(*(int(v) & 0xFFFFFFFF for v in flags))
+        return int(
+            self._lib.frs_colmap_load_sparse(
+                self._ptr, x_buf, y_buf, f_buf, count, int(bool(clear_first))
+            )
+        )
+
+    def dump_dense(self) -> List[int]:
+        """Dump the collision map as a column-major ``width * height`` list of 32-bit flags."""
+        count = self.width * self.height
+        arr = array.array("I", [0]) * count
+        if arr.itemsize == 4:
+            buf = (ctypes.c_uint32 * count).from_buffer(arr)
+            rc = int(self._lib.frs_colmap_dump_dense(self._ptr, buf, count))
+            if rc != 0:
+                raise RuntimeError(f"frs_colmap_dump_dense failed with {rc}")
+            return arr.tolist()
+        buf = (ctypes.c_uint32 * count)()
+        rc = int(self._lib.frs_colmap_dump_dense(self._ptr, buf, count))
+        if rc != 0:
+            raise RuntimeError(f"frs_colmap_dump_dense failed with {rc}")
+        return [int(buf[i]) for i in range(count)]
+
+    def count_matching(self, mask: int = 0) -> int:
+        """Return count of tiles matching ``mask`` (or non-zero tiles when ``mask == 0``)."""
+        return int(self._lib.frs_colmap_count_matching(self._ptr, int(mask) & 0xFFFFFFFF))
 
     def add_cardinal_wall(self, x: int, y: int, side: str, blocks_projectile: bool = True) -> int:
         return int(

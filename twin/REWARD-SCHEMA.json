@@ -29,6 +29,9 @@
         "hal-check",
         "bench",
         "emit-trace",
+        "eval-rl",
+        "parity-live",
+        "render-viewer",
         "collision",
         "combat",
         "decoders",
@@ -42,7 +45,8 @@
         "host-mock",
         "c11-kernel",
         "python-fallback",
-        "osrs-twin-v01"
+        "osrs-twin-v01",
+        "osrs-twin-v02"
       ]
     },
     "workload": {
