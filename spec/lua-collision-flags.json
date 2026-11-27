@@ -1,0 +1,1163 @@
+{
+  "metadata": {
+    "target_binary": "osclient",
+    "arch": "x86_64",
+    "format": "Mach-O",
+    "uuid": "7215D2F8-C98E-3A9E-AA17-1244C2FDD823",
+    "lua_namespaces": [
+      "osrs.CollisionFlag",
+      "osrs.Collision",
+      "osrs.Collision.CollisionMap"
+    ],
+    "key_functions": {
+      "bind_constants": "0x1004c5520",
+      "bind_constant_helper": "0x1004cd4d0",
+      "bind_methods": "0x1004cdce0",
+      "core_lineOfSight": "0x1009c1f00",
+      "core_lineOfWalk": "0x1009c26d0",
+      "method_lineOfWalk": "0x1004cdc00",
+      "method_lineOfSight": "0x1004cdc10",
+      "method_getBitFlags": "0x1004cdc20",
+      "ns_lineOfWalk": "0x1004cdc40",
+      "ns_lineOfSight": "0x1004cdc90",
+      "ns_getBitFlags": "0x1004d2940"
+    },
+    "total_registration_calls": 56,
+    "distinct_constant_count": 45
+  },
+  "constants": {
+    "WALK_BLOCK_FLAGS": {
+      "hex": "0x000000ff",
+      "dec": 255,
+      "bits": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7
+      ],
+      "category": "primitive_composite",
+      "notes": "All 8 directional walk wall bits (0..7)"
+    },
+    "VIS_BLOCK_FLAGS": {
+      "hex": "0x0001fe00",
+      "dec": 130560,
+      "bits": [
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16
+      ],
+      "category": "primitive_composite",
+      "notes": "All 8 directional sight/projectile wall bits (9..16)"
+    },
+    "V_NW": {
+      "hex": "0x00000200",
+      "dec": 512,
+      "bits": [
+        9
+      ],
+      "category": "sight_wall",
+      "notes": "Northwest projectile/sight wall"
+    },
+    "V_N": {
+      "hex": "0x00000400",
+      "dec": 1024,
+      "bits": [
+        10
+      ],
+      "category": "sight_wall",
+      "notes": "North projectile/sight wall"
+    },
+    "V_NE": {
+      "hex": "0x00000800",
+      "dec": 2048,
+      "bits": [
+        11
+      ],
+      "category": "sight_wall",
+      "notes": "Northeast projectile/sight wall"
+    },
+    "V_E": {
+      "hex": "0x00001000",
+      "dec": 4096,
+      "bits": [
+        12
+      ],
+      "category": "sight_wall",
+      "notes": "East projectile/sight wall"
+    },
+    "V_SE": {
+      "hex": "0x00002000",
+      "dec": 8192,
+      "bits": [
+        13
+      ],
+      "category": "sight_wall",
+      "notes": "Southeast projectile/sight wall"
+    },
+    "V_S": {
+      "hex": "0x00004000",
+      "dec": 16384,
+      "bits": [
+        14
+      ],
+      "category": "sight_wall",
+      "notes": "South projectile/sight wall"
+    },
+    "V_SW": {
+      "hex": "0x00008000",
+      "dec": 32768,
+      "bits": [
+        15
+      ],
+      "category": "sight_wall",
+      "notes": "Southwest projectile/sight wall"
+    },
+    "V_W": {
+      "hex": "0x00010000",
+      "dec": 65536,
+      "bits": [
+        16
+      ],
+      "category": "sight_wall",
+      "notes": "West projectile/sight wall"
+    },
+    "WR_GROUND_DECOR": {
+      "hex": "0x00040000",
+      "dec": 262144,
+      "bits": [
+        18
+      ],
+      "category": "terrain_decor",
+      "notes": "Walk-blocking ground decoration"
+    },
+    "BLOCK_NPC_AND_PLAYERS": {
+      "hex": "0x00080000",
+      "dec": 524288,
+      "bits": [
+        19
+      ],
+      "category": "actor_and_los",
+      "notes": "Blocks actors and intermediate line-of-sight tiles"
+    },
+    "ROOF": {
+      "hex": "0x00100000",
+      "dec": 1048576,
+      "bits": [
+        20
+      ],
+      "category": "metadata",
+      "notes": "Tile is covered by a roof"
+    },
+    "WR_GRND": {
+      "hex": "0x00200000",
+      "dec": 2097152,
+      "bits": [
+        21
+      ],
+      "category": "terrain_floor",
+      "notes": "Unwalkable floor/water/void (blocks players, omitted from NPC_WALK_*)"
+    },
+    "NPCS_OR_PLAYERS": {
+      "hex": "0x02000000",
+      "dec": 33554432,
+      "bits": [
+        25
+      ],
+      "category": "dynamic_entity",
+      "notes": "Dynamic actor occupancy flag (NPC or player present)"
+    },
+    "SQ_BLOCKED": {
+      "hex": "0x01240100",
+      "dec": 19136768,
+      "bits": [
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "Full player tile block: BLOCK_ALL | WR_GRND | WR_GROUND_DECOR | LOC"
+    },
+    "VIS_N_NON_PC": {
+      "hex": "0x01020400",
+      "dec": 16909312,
+      "bits": [
+        10,
+        17,
+        24
+      ],
+      "category": "sight_composite",
+      "notes": "Start-tile North LoS mask (omits BLOCK_NPC_AND_PLAYERS)"
+    },
+    "VIS_E_NON_PC": {
+      "hex": "0x01021000",
+      "dec": 16912384,
+      "bits": [
+        12,
+        17,
+        24
+      ],
+      "category": "sight_composite",
+      "notes": "Start-tile East LoS mask (omits BLOCK_NPC_AND_PLAYERS)"
+    },
+    "VIS_S_NON_PC": {
+      "hex": "0x01024000",
+      "dec": 16924672,
+      "bits": [
+        14,
+        17,
+        24
+      ],
+      "category": "sight_composite",
+      "notes": "Start-tile South LoS mask (omits BLOCK_NPC_AND_PLAYERS)"
+    },
+    "VIS_W_NON_PC": {
+      "hex": "0x01030000",
+      "dec": 16973824,
+      "bits": [
+        16,
+        17,
+        24
+      ],
+      "category": "sight_composite",
+      "notes": "Start-tile West LoS mask (omits BLOCK_NPC_AND_PLAYERS)"
+    },
+    "PL_WALK_NW": {
+      "hex": "0x01240183",
+      "dec": 19136899,
+      "bits": [
+        0,
+        1,
+        7,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_NW | W_N | W_W"
+    },
+    "PL_WALK_N": {
+      "hex": "0x01240102",
+      "dec": 19136770,
+      "bits": [
+        1,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_N (used by lineOfWalk +Y)"
+    },
+    "PL_WALK_NE": {
+      "hex": "0x0124010e",
+      "dec": 19136782,
+      "bits": [
+        1,
+        2,
+        3,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_N | W_NE | W_E"
+    },
+    "PL_WALK_E": {
+      "hex": "0x01240108",
+      "dec": 19136776,
+      "bits": [
+        3,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_E (used by lineOfWalk +X)"
+    },
+    "PL_WALK_SE": {
+      "hex": "0x01240138",
+      "dec": 19136824,
+      "bits": [
+        3,
+        4,
+        5,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_E | W_SE | W_S"
+    },
+    "PL_WALK_S": {
+      "hex": "0x01240120",
+      "dec": 19136800,
+      "bits": [
+        5,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_S (used by lineOfWalk -Y)"
+    },
+    "PL_WALK_SW": {
+      "hex": "0x012401e0",
+      "dec": 19136992,
+      "bits": [
+        5,
+        6,
+        7,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_S | W_SW | W_W"
+    },
+    "PL_WALK_W": {
+      "hex": "0x01240180",
+      "dec": 19136896,
+      "bits": [
+        7,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_W (used by lineOfWalk -X)"
+    },
+    "PL_WALK_NWSW": {
+      "hex": "0x012401e3",
+      "dec": 19136995,
+      "bits": [
+        0,
+        1,
+        5,
+        6,
+        7,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_NW | W_N | W_S | W_SW | W_W"
+    },
+    "PL_WALK_NESE": {
+      "hex": "0x0124013e",
+      "dec": 19136830,
+      "bits": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_N | W_NE | W_E | W_SE | W_S"
+    },
+    "PL_WALK_NWNE": {
+      "hex": "0x0124018f",
+      "dec": 19136911,
+      "bits": [
+        0,
+        1,
+        2,
+        3,
+        7,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_NW | W_N | W_NE | W_E | W_W"
+    },
+    "PL_WALK_SWSE": {
+      "hex": "0x012401f8",
+      "dec": 19137016,
+      "bits": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        18,
+        21,
+        24
+      ],
+      "category": "player_walk_composite",
+      "notes": "SQ_BLOCKED | W_E | W_SE | W_S | W_SW | W_W"
+    },
+    "NPC_WALK_NW": {
+      "hex": "0x01040183",
+      "dec": 17039747,
+      "bits": [
+        0,
+        1,
+        7,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base (0x01040100) | W_NW | W_N | W_W"
+    },
+    "NPC_WALK_N": {
+      "hex": "0x01040102",
+      "dec": 17039618,
+      "bits": [
+        1,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base (0x01040100) | W_N"
+    },
+    "NPC_WALK_NE": {
+      "hex": "0x0104010e",
+      "dec": 17039630,
+      "bits": [
+        1,
+        2,
+        3,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base (0x01040100) | W_N | W_NE | W_E"
+    },
+    "NPC_WALK_E": {
+      "hex": "0x01040108",
+      "dec": 17039624,
+      "bits": [
+        3,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base (0x01040100) | W_E (registered 2x in fn_1004c5520)"
+    },
+    "NPC_WALK_SE": {
+      "hex": "0x01040138",
+      "dec": 17039672,
+      "bits": [
+        3,
+        4,
+        5,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base (0x01040100) | W_E | W_SE | W_S (registered 2x)"
+    },
+    "NPC_WALK_S": {
+      "hex": "0x01040120",
+      "dec": 17039648,
+      "bits": [
+        5,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base (0x01040100) | W_S (registered 2x)"
+    },
+    "NPC_WALK_SW": {
+      "hex": "0x010401e0",
+      "dec": 17039840,
+      "bits": [
+        5,
+        6,
+        7,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base (0x01040100) | W_S | W_SW | W_W (registered 2x)"
+    },
+    "NPC_WALK_W": {
+      "hex": "0x01040180",
+      "dec": 17039744,
+      "bits": [
+        7,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base (0x01040100) | W_W (registered 2x)"
+    },
+    "NPC_WALK_NWSW": {
+      "hex": "0x010401e3",
+      "dec": 17039843,
+      "bits": [
+        0,
+        1,
+        5,
+        6,
+        7,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base | W_NW | W_N | W_S | W_SW | W_W (registered 2x)"
+    },
+    "NPC_WALK_NESE": {
+      "hex": "0x0104013e",
+      "dec": 17039678,
+      "bits": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base | W_N | W_NE | W_E | W_SE | W_S (registered 2x)"
+    },
+    "NPC_WALK_NWNE": {
+      "hex": "0x0104018f",
+      "dec": 17039759,
+      "bits": [
+        0,
+        1,
+        2,
+        3,
+        7,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base | W_NW | W_N | W_NE | W_E | W_W (registered 2x)"
+    },
+    "NPC_WALK_SWSE": {
+      "hex": "0x010401f8",
+      "dec": 17039864,
+      "bits": [
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base | W_E | W_SE | W_S | W_SW | W_W (registered 2x)"
+    },
+    "NPC_WALK_NESW": {
+      "hex": "0x010401ee",
+      "dec": 17039854,
+      "bits": [
+        1,
+        2,
+        3,
+        5,
+        6,
+        7,
+        8,
+        18,
+        24
+      ],
+      "category": "npc_walk_composite",
+      "notes": "NPC base | W_N | W_NE | W_E | W_S | W_SW | W_W (registered 3x)"
+    }
+  },
+  "internal_engine_masks": {
+    "INTERNAL_LOS_INTERMEDIATE_N": {
+      "hex": "0x010a0400",
+      "dec": 17433600,
+      "bits": [
+        10,
+        17,
+        19,
+        24
+      ],
+      "formula": "VIS_N_NON_PC | BLOCK_NPC_AND_PLAYERS"
+    },
+    "INTERNAL_LOS_INTERMEDIATE_E": {
+      "hex": "0x010a1000",
+      "dec": 17436672,
+      "bits": [
+        12,
+        17,
+        19,
+        24
+      ],
+      "formula": "VIS_E_NON_PC | BLOCK_NPC_AND_PLAYERS"
+    },
+    "INTERNAL_LOS_INTERMEDIATE_S": {
+      "hex": "0x010a4000",
+      "dec": 17448960,
+      "bits": [
+        14,
+        17,
+        19,
+        24
+      ],
+      "formula": "VIS_S_NON_PC | BLOCK_NPC_AND_PLAYERS"
+    },
+    "INTERNAL_LOS_INTERMEDIATE_W": {
+      "hex": "0x010b0000",
+      "dec": 17498112,
+      "bits": [
+        16,
+        17,
+        19,
+        24
+      ],
+      "formula": "VIS_W_NON_PC | BLOCK_NPC_AND_PLAYERS"
+    },
+    "INTERNAL_LOS_START_BLOCKED": {
+      "hex": "0x01020000",
+      "dec": 16908288,
+      "bits": [
+        17,
+        24
+      ],
+      "formula": "BLOCK_ALL | VIS_LOC (checked in symmetric_mode=true)"
+    },
+    "INTERNAL_NPC_SQ_BLOCKED": {
+      "hex": "0x01040100",
+      "dec": 17039616,
+      "bits": [
+        8,
+        18,
+        24
+      ],
+      "formula": "BLOCK_ALL | WR_GROUND_DECOR | LOC"
+    }
+  },
+  "bit_definitions": [
+    {
+      "bit": 0,
+      "hex": "0x00000001",
+      "dec": 1,
+      "name": "W_NW",
+      "exposed_individually_in_lua": false,
+      "category": "walk_wall",
+      "walk_role": "Blocks NW movement",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 1,
+      "hex": "0x00000002",
+      "dec": 2,
+      "name": "W_N",
+      "exposed_individually_in_lua": false,
+      "category": "walk_wall",
+      "walk_role": "Blocks North (+Y) movement",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 2,
+      "hex": "0x00000004",
+      "dec": 4,
+      "name": "W_NE",
+      "exposed_individually_in_lua": false,
+      "category": "walk_wall",
+      "walk_role": "Blocks NE movement",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 3,
+      "hex": "0x00000008",
+      "dec": 8,
+      "name": "W_E",
+      "exposed_individually_in_lua": false,
+      "category": "walk_wall",
+      "walk_role": "Blocks East (+X) movement",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 4,
+      "hex": "0x00000010",
+      "dec": 16,
+      "name": "W_SE",
+      "exposed_individually_in_lua": false,
+      "category": "walk_wall",
+      "walk_role": "Blocks SE movement",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 5,
+      "hex": "0x00000020",
+      "dec": 32,
+      "name": "W_S",
+      "exposed_individually_in_lua": false,
+      "category": "walk_wall",
+      "walk_role": "Blocks South (-Y) movement",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 6,
+      "hex": "0x00000040",
+      "dec": 64,
+      "name": "W_SW",
+      "exposed_individually_in_lua": false,
+      "category": "walk_wall",
+      "walk_role": "Blocks SW movement",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 7,
+      "hex": "0x00000080",
+      "dec": 128,
+      "name": "W_W",
+      "exposed_individually_in_lua": false,
+      "category": "walk_wall",
+      "walk_role": "Blocks West (-X) movement",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 8,
+      "hex": "0x00000100",
+      "dec": 256,
+      "name": "LOC",
+      "exposed_individually_in_lua": false,
+      "category": "solid_object",
+      "walk_role": "Blocks player and NPC movement (solid object)",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 9,
+      "hex": "0x00000200",
+      "dec": 512,
+      "name": "V_NW",
+      "exposed_individually_in_lua": true,
+      "category": "sight_wall",
+      "walk_role": "None",
+      "projectile_role": "Blocks NW line-of-sight / projectile",
+      "entity_role": "None"
+    },
+    {
+      "bit": 10,
+      "hex": "0x00000400",
+      "dec": 1024,
+      "name": "V_N",
+      "exposed_individually_in_lua": true,
+      "category": "sight_wall",
+      "walk_role": "None",
+      "projectile_role": "Blocks North (+Y) line-of-sight / projectile",
+      "entity_role": "None"
+    },
+    {
+      "bit": 11,
+      "hex": "0x00000800",
+      "dec": 2048,
+      "name": "V_NE",
+      "exposed_individually_in_lua": true,
+      "category": "sight_wall",
+      "walk_role": "None",
+      "projectile_role": "Blocks NE line-of-sight / projectile",
+      "entity_role": "None"
+    },
+    {
+      "bit": 12,
+      "hex": "0x00001000",
+      "dec": 4096,
+      "name": "V_E",
+      "exposed_individually_in_lua": true,
+      "category": "sight_wall",
+      "walk_role": "None",
+      "projectile_role": "Blocks East (+X) line-of-sight / projectile",
+      "entity_role": "None"
+    },
+    {
+      "bit": 13,
+      "hex": "0x00002000",
+      "dec": 8192,
+      "name": "V_SE",
+      "exposed_individually_in_lua": true,
+      "category": "sight_wall",
+      "walk_role": "None",
+      "projectile_role": "Blocks SE line-of-sight / projectile",
+      "entity_role": "None"
+    },
+    {
+      "bit": 14,
+      "hex": "0x00004000",
+      "dec": 16384,
+      "name": "V_S",
+      "exposed_individually_in_lua": true,
+      "category": "sight_wall",
+      "walk_role": "None",
+      "projectile_role": "Blocks South (-Y) line-of-sight / projectile",
+      "entity_role": "None"
+    },
+    {
+      "bit": 15,
+      "hex": "0x00008000",
+      "dec": 32768,
+      "name": "V_SW",
+      "exposed_individually_in_lua": true,
+      "category": "sight_wall",
+      "walk_role": "None",
+      "projectile_role": "Blocks SW line-of-sight / projectile",
+      "entity_role": "None"
+    },
+    {
+      "bit": 16,
+      "hex": "0x00010000",
+      "dec": 65536,
+      "name": "V_W",
+      "exposed_individually_in_lua": true,
+      "category": "sight_wall",
+      "walk_role": "None",
+      "projectile_role": "Blocks West (-X) line-of-sight / projectile",
+      "entity_role": "None"
+    },
+    {
+      "bit": 17,
+      "hex": "0x00020000",
+      "dec": 131072,
+      "name": "VIS_LOC",
+      "exposed_individually_in_lua": false,
+      "category": "solid_object",
+      "walk_role": "None",
+      "projectile_role": "Blocks line-of-sight / projectiles (opaque solid object)",
+      "entity_role": "None"
+    },
+    {
+      "bit": 18,
+      "hex": "0x00040000",
+      "dec": 262144,
+      "name": "WR_GROUND_DECOR",
+      "exposed_individually_in_lua": true,
+      "category": "floor_decor",
+      "walk_role": "Blocks player and NPC movement",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 19,
+      "hex": "0x00080000",
+      "dec": 524288,
+      "name": "BLOCK_NPC_AND_PLAYERS",
+      "exposed_individually_in_lua": true,
+      "category": "actor_and_los",
+      "walk_role": "Blocks actors (omitted from static PL_WALK_*)",
+      "projectile_role": "Blocks intermediate LoS tiles (omitted from start tile)",
+      "entity_role": "Blocks actor routing"
+    },
+    {
+      "bit": 20,
+      "hex": "0x00100000",
+      "dec": 1048576,
+      "name": "ROOF",
+      "exposed_individually_in_lua": true,
+      "category": "metadata",
+      "walk_role": "None",
+      "projectile_role": "None",
+      "entity_role": "Roof visibility metadata"
+    },
+    {
+      "bit": 21,
+      "hex": "0x00200000",
+      "dec": 2097152,
+      "name": "WR_GRND",
+      "exposed_individually_in_lua": true,
+      "category": "floor_terrain",
+      "walk_role": "Blocks player movement (omitted from NPC_WALK_*)",
+      "projectile_role": "None",
+      "entity_role": "None"
+    },
+    {
+      "bit": 22,
+      "hex": "0x00400000",
+      "dec": 4194304,
+      "name": "RESERVED_22",
+      "exposed_individually_in_lua": false,
+      "category": "reserved",
+      "walk_role": "Unobserved",
+      "projectile_role": "Unobserved",
+      "entity_role": "Cleared by 0x00FFFFFF reset mask"
+    },
+    {
+      "bit": 23,
+      "hex": "0x00800000",
+      "dec": 8388608,
+      "name": "RESERVED_23",
+      "exposed_individually_in_lua": false,
+      "category": "reserved",
+      "walk_role": "Unobserved",
+      "projectile_role": "Unobserved",
+      "entity_role": "Cleared by 0x00FFFFFF reset mask"
+    },
+    {
+      "bit": 24,
+      "hex": "0x01000000",
+      "dec": 16777216,
+      "name": "BLOCK_ALL",
+      "exposed_individually_in_lua": false,
+      "category": "universal_block",
+      "walk_role": "Blocks player and NPC movement",
+      "projectile_role": "Blocks line-of-sight / projectiles",
+      "entity_role": "Universal / OOB tile block"
+    },
+    {
+      "bit": 25,
+      "hex": "0x02000000",
+      "dec": 33554432,
+      "name": "NPCS_OR_PLAYERS",
+      "exposed_individually_in_lua": true,
+      "category": "dynamic_entity",
+      "walk_role": "None (static)",
+      "projectile_role": "None",
+      "entity_role": "Tile occupied by an NPC or player"
+    },
+    {
+      "bit": 26,
+      "hex": "0x04000000",
+      "dec": 67108864,
+      "name": "UNUSED_26",
+      "exposed_individually_in_lua": false,
+      "category": "unused",
+      "walk_role": "Unobserved",
+      "projectile_role": "Unobserved",
+      "entity_role": "Unobserved"
+    },
+    {
+      "bit": 27,
+      "hex": "0x08000000",
+      "dec": 134217728,
+      "name": "UNUSED_27",
+      "exposed_individually_in_lua": false,
+      "category": "unused",
+      "walk_role": "Unobserved",
+      "projectile_role": "Unobserved",
+      "entity_role": "Unobserved"
+    },
+    {
+      "bit": 28,
+      "hex": "0x10000000",
+      "dec": 268435456,
+      "name": "UNUSED_28",
+      "exposed_individually_in_lua": false,
+      "category": "unused",
+      "walk_role": "Unobserved",
+      "projectile_role": "Unobserved",
+      "entity_role": "Unobserved"
+    },
+    {
+      "bit": 29,
+      "hex": "0x20000000",
+      "dec": 536870912,
+      "name": "UNUSED_29",
+      "exposed_individually_in_lua": false,
+      "category": "unused",
+      "walk_role": "Unobserved",
+      "projectile_role": "Unobserved",
+      "entity_role": "Unobserved"
+    },
+    {
+      "bit": 30,
+      "hex": "0x40000000",
+      "dec": 1073741824,
+      "name": "UNUSED_30",
+      "exposed_individually_in_lua": false,
+      "category": "unused",
+      "walk_role": "Unobserved",
+      "projectile_role": "Unobserved",
+      "entity_role": "Unobserved"
+    },
+    {
+      "bit": 31,
+      "hex": "0x80000000",
+      "dec": 2147483648,
+      "name": "UNUSED_31",
+      "exposed_individually_in_lua": false,
+      "category": "unused",
+      "walk_role": "Unobserved",
+      "projectile_role": "Unobserved",
+      "entity_role": "Unobserved"
+    }
+  ],
+  "methods": {
+    "getBitFlags": {
+      "usertype_signature": "CollisionMap:getBitFlags(x: int, y: int) -> uint32",
+      "namespace_signature": "osrs.Collision.getBitFlags(coord: MapCoord) -> uint32",
+      "wrapper_vas": [
+        "0x1004cdc20",
+        "0x1004d2940"
+      ],
+      "bounds_checked": false,
+      "subtracts_base_origin": false,
+      "semantics": "Direct read of columns[x][y] in local scene coordinates."
+    },
+    "lineOfSight": {
+      "usertype_signature": "CollisionMap:lineOfSight(x0: int, y0: int, x1: int, y1: int) -> bool",
+      "namespace_signature": "osrs.Collision.lineOfSight(a: MapCoord, b: MapCoord) -> bool",
+      "wrapper_vas": [
+        "0x1004cdc10",
+        "0x1004cdc90"
+      ],
+      "core_va": "0x1009c1f00",
+      "lua_symmetric_mode": false,
+      "bounds_checked": {
+        "start": true,
+        "target": true,
+        "plane_match_on_namespace": true
+      },
+      "subtracts_base_origin": true,
+      "same_tile_returns": true,
+      "target_tile_checked": false,
+      "stepping_algorithm": "16.16 fixed-point DDA (acc_init=0x8000, slope=(minor<<16)//major, X-major iff ady < adx else Y-major)",
+      "start_step_masks": {
+        "+X": "0x01021000",
+        "-X": "0x01030000",
+        "+Y": "0x01020400",
+        "-Y": "0x01024000"
+      },
+      "intermediate_step_masks": {
+        "+X": "0x010a1000",
+        "-X": "0x010b0000",
+        "+Y": "0x010a0400",
+        "-Y": "0x010a4000"
+      },
+      "diagonal_corner_rule": "Lua (symmetric_mode=false): single Y-then-X L-path on adx==ady; internal symmetric_mode=true: OR-corner allowance on exact diagonals."
+    },
+    "lineOfWalk": {
+      "usertype_signature": "CollisionMap:lineOfWalk(x0: int, y0: int, x1: int, y1: int) -> bool",
+      "namespace_signature": "osrs.Collision.lineOfWalk(a: MapCoord, b: MapCoord) -> bool",
+      "wrapper_vas": [
+        "0x1004cdc00",
+        "0x1004cdc40"
+      ],
+      "core_va": "0x1009c26d0",
+      "bounds_checked": {
+        "start": false,
+        "target": true,
+        "plane_match_on_namespace": true
+      },
+      "subtracts_base_origin": true,
+      "same_tile_returns": true,
+      "target_tile_checked": true,
+      "target_tile_mask": "0x01240100",
+      "stepping_algorithm": "16.16 fixed-point DDA (acc_init=0x8000, slope=(minor<<16)//major, X-major iff ady < adx else Y-major)",
+      "step_masks": {
+        "+X": "0x01240108",
+        "-X": "0x01240180",
+        "+Y": "0x01240102",
+        "-Y": "0x01240120"
+      },
+      "diagonal_corner_rule": "Single orthogonal L-stairstep (major axis check on current tile, then minor axis check on post-major tile; Y-then-X when adx==ady)."
+    }
+  },
+  "sim_pathfinding_parity": {
+    "compared_file": "sim/pathfinding.py",
+    "matching_features": [
+      "Bit 8 (0x100) is solid object walk block in both",
+      "OSRS BFS expansion order (W, E, S, N, SW, SE, NW, NE) in osrs_bfs_path matches canonical OSRS BFS",
+      "Strict two-corner no-corner-clip in TileMap.can_step matches canonical OSRS BFS movement rules"
+    ],
+    "deltas": [
+      {
+        "id": "bit_layout_mismatch",
+        "severity": "high",
+        "sim_behavior": "10-bit compact IntFlag: WALL_N..W = bits 0..3, WALL_*_PROJ = bits 4..7, BLOCK_OBJECT = bit 8, BLOCK_PROJECTILE = bit 9",
+        "native_behavior": "32-bit OSRS flags: W_NW..W_W = bits 0..7, LOC = bit 8, V_NW..V_W = bits 9..16, VIS_LOC = bit 17, WR_GROUND_DECOR = bit 18, BLOCK_NPC_AND_PLAYERS = bit 19, ROOF = bit 20, WR_GRND = bit 21, BLOCK_ALL = bit 24, NPCS_OR_PLAYERS = bit 25",
+        "upgrade": "Adopt canonical 32-bit bit positions so live map/cache collision flags match 1:1"
+      },
+      {
+        "id": "missing_diagonal_walls",
+        "severity": "medium",
+        "sim_behavior": "Only 4 cardinal wall bits per walk/projectile plane",
+        "native_behavior": "8 directional bits per walk (0..7) and sight (9..16) plane including NW/NE/SE/SW corner bits",
+        "upgrade": "Add W_NW/W_NE/W_SE/W_SW and V_NW/V_NE/V_SE/V_SW flags"
+      },
+      {
+        "id": "missing_floor_decor_actor_masks",
+        "severity": "high",
+        "sim_behavior": "No WR_GROUND_DECOR, WR_GRND, BLOCK_NPC_AND_PLAYERS, ROOF, BLOCK_ALL, or NPCS_OR_PLAYERS; no player vs NPC walk distinction",
+        "native_behavior": "PL_WALK_* (0x012401xx) includes WR_GRND (0x200000); NPC_WALK_* (0x010401xx) omits WR_GRND; NPCS_OR_PLAYERS is bit 25",
+        "upgrade": "Add missing flags and separate player vs NPC walk mask checks"
+      },
+      {
+        "id": "los_algorithm_bresenham_vs_dda16",
+        "severity": "high",
+        "sim_behavior": "Integer Bresenham (err = dx - dy) with simultaneous diagonal steps",
+        "native_behavior": "16.16 fixed-point DDA (acc=0x8000, slope=(minor<<16)//major), major-then-minor orthogonal steps with strict ady < adx X-major tie-break",
+        "upgrade": "Replace Bresenham in has_line_of_sight with exact 16.16 fixed-point DDA"
+      },
+      {
+        "id": "los_diagonal_corner_overblocking",
+        "severity": "high",
+        "sim_behavior": "can_projectile_step requires BOTH L-corners clear (AND semantics)",
+        "native_behavior": "Lua (symmetric_mode=false) checks single major-then-minor L-path; internal symmetric_mode=true uses OR-corner semantics on exact diagonals",
+        "upgrade": "Match native DDA single-path (or symmetric OR-corner) semantics instead of AND-corner blocking"
+      },
+      {
+        "id": "los_target_tile_inclusivity",
+        "severity": "high",
+        "sim_behavior": "Rejects LoS if target tile has BLOCK_PROJECTILE set",
+        "native_behavior": "fn_1009c1f00 never checks VIS_LOC/BLOCK_ALL on the final target tile (tx, ty)",
+        "upgrade": "Exempt final destination tile from solid-object projectile checks in LoS"
+      },
+      {
+        "id": "los_start_tile_bit19_asymmetry",
+        "severity": "medium",
+        "sim_behavior": "Checks identical mask on every step",
+        "native_behavior": "First step leaving start tile uses VIS_*_NON_PC (excludes bit 19 BLOCK_NPC_AND_PLAYERS); subsequent steps include bit 19 (0x010Axxxx/0x010B0000)",
+        "upgrade": "Peel the first LoS step to use VIS_*_NON_PC"
+      },
+      {
+        "id": "missing_line_of_walk",
+        "severity": "medium",
+        "sim_behavior": "No lineOfWalk primitive",
+        "native_behavior": "lineOfWalk (fn_1009c26d0) runs 16.16 DDA with PL_WALK_* masks and final SQ_BLOCKED (0x01240100) check",
+        "upgrade": "Implement has_line_of_walk matching fn_1009c26d0"
+      },
+      {
+        "id": "oob_flag_value",
+        "severity": "low",
+        "sim_behavior": "Out-of-bounds get_flags returns BLOCK_OBJECT | BLOCK_PROJECTILE (0x300)",
+        "native_behavior": "Universal/OOB block bit is BLOCK_ALL (0x01000000); LoS/LoW return false on OOB target",
+        "upgrade": "Use BLOCK_ALL (0x01000000) for OOB sentinel flags"
+      }
+    ]
+  }
+}

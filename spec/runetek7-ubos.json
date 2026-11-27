@@ -1,0 +1,2288 @@
+{
+  "metadata": {
+    "binary": "osclient",
+    "arch": "x86_64",
+    "format": "Mach-O",
+    "uuid": "7215D2F8-C98E-3A9E-AA17-1244C2FDD823",
+    "ubo_block_macro": "UNIFORM_BUFFER_BEGIN(name) -> layout(std140) uniform name {",
+    "name_hash_algorithm": "FNV-1 32-bit (offset_basis=0x811c9dc5, prime=0x01000193, h=(h*prime)^byte)",
+    "total_full_glsl_ubos": 25,
+    "total_bonus_ubos_observed": 6,
+    "core_5_ubos": [
+      "ViewTransforms",
+      "ModelConsts",
+      "TerrainConsts",
+      "WaterShaderConsts",
+      "SunlightShadows"
+    ],
+    "slot_architecture": "Slots 0..17 allocated dynamically to global scene subsystems (e.g. PointLightIndices=5); slots 18..23 (0x12..0x17) fixed pass-local UBO slots; standalone post-process passes reuse slot 0."
+  },
+  "binding_slots": {
+    "ViewTransforms": [
+      "dynamic(subsystem+0x1e8)",
+      18
+    ],
+    "ModelConsts": [
+      18
+    ],
+    "TerrainConsts": [
+      18
+    ],
+    "WaterShaderConsts": [
+      23
+    ],
+    "SunlightShadows": [
+      "dynamic(subsystem+0x310)"
+    ],
+    "BatchConsts": [
+      19
+    ],
+    "BilloardConsts": [
+      19
+    ],
+    "CausticsConsts": [
+      "dynamic(subsystem+0x2a0)"
+    ],
+    "CubeMapBlendConsts": [
+      "dynamic(subsystem+0x70)"
+    ],
+    "DebugConsts": [
+      "dynamic(subsystem+0x38)"
+    ],
+    "GlobalEnvMappingConsts": [
+      "dynamic(subsystem+0x70)"
+    ],
+    "IrradianceSHCoefs": [
+      "dynamic(subsystem+0xb0)"
+    ],
+    "ParticleConsts": [
+      19
+    ],
+    "PlanarReflectionConsts": [
+      "dynamic(subsystem+0x3e0)"
+    ],
+    "PointLightIndices": [
+      5,
+      "dynamic(subsystem+0x68)"
+    ],
+    "PointLightShadows": [
+      "dynamic(subsystem+0x500)"
+    ],
+    "SkyBoxConsts": [
+      18
+    ],
+    "StippleCutoutConsts": [
+      "dynamic(subsystem+0x80)"
+    ],
+    "Sunlight": [
+      "dynamic(subsystem+0x130)"
+    ],
+    "VertexTransformData": [
+      20,
+      18
+    ],
+    "WaterCommonConsts": [
+      "dynamic(subsystem+0x70)"
+    ],
+    "WaterEmissiveConsts": [
+      "dynamic(subsystem+0x90)"
+    ],
+    "WaterExtinctionFoamConsts": [
+      "dynamic(subsystem+0x80)"
+    ],
+    "WaterNormalMapSamplingParams": [
+      "dynamic(subsystem+0x314)"
+    ],
+    "WaterNormalMapTexCoordParams": [
+      "dynamic(subsystem+0x310)"
+    ],
+    "VolumetricScatteringConsts": [
+      18,
+      19,
+      20,
+      21,
+      22
+    ],
+    "TemporalReprojectionConsts": [
+      19
+    ],
+    "BilateralBlur": [
+      0
+    ],
+    "DepthDownsampleConsts": [],
+    "SSAOConsts": [],
+    "GeometryBlurConsts": []
+  },
+  "helper_structs": {
+    "NormalMapTexCoordParams": {
+      "name": "NormalMapTexCoordParams",
+      "cstring_va": "0x1010f3ce2",
+      "description": "Water normal map UV flow/scale/rotation descriptor (2 x mat2 columns each padded to 16B in std140).",
+      "fields": [
+        {
+          "name": "flowSpeed_spareyzw",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 0,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uvScale_uvOffset",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 16,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uvRotation",
+          "glsl_type": "mat2",
+          "c_type": "float[2][4]",
+          "offset": 32,
+          "size": 32,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "flowRotation",
+          "glsl_type": "mat2",
+          "c_type": "float[2][4]",
+          "offset": 64,
+          "size": 32,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ],
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 96,
+      "trailing_padding_bytes": 0
+    },
+    "CubeMapFaceUVExtents": {
+      "name": "CubeMapFaceUVExtents",
+      "cstring_va": "0x1010f4ee1",
+      "description": "Atlas UV extents for each of the 6 cubemap faces of a point-light shadow map.",
+      "fields": [
+        {
+          "name": "FaceUVExtentsPosX",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 0,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "FaceUVExtentsNegX",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 16,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "FaceUVExtentsPosY",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 32,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "FaceUVExtentsNegY",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 48,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "FaceUVExtentsPosZ",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 64,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "FaceUVExtentsNegZ",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 80,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ],
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 96,
+      "trailing_padding_bytes": 0
+    },
+    "PointLightSMConsts": {
+      "name": "PointLightSMConsts",
+      "cstring_va": "0x1010f4fd0",
+      "description": "Per-point-light shadow map configuration including 6-face atlas extents.",
+      "fields": [
+        {
+          "name": "EnabledFadeViewParams",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 0,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "FilterBiasParams",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 16,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "AtlasFaceUVScale",
+          "glsl_type": "vec2",
+          "c_type": "float[2]",
+          "offset": 32,
+          "size": 8,
+          "align": 8,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "AtlasFaceUVTexelSize",
+          "glsl_type": "vec2",
+          "c_type": "float[2]",
+          "offset": 40,
+          "size": 8,
+          "align": 8,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "AtlasFaceUVExtents",
+          "glsl_type": "CubeMapFaceUVExtents",
+          "c_type": "rt7_CubeMapFaceUVExtents_t",
+          "offset": 48,
+          "size": 96,
+          "align": 16,
+          "array_len": null
+        }
+      ],
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 144,
+      "trailing_padding_bytes": 0
+    }
+  },
+  "ubos": [
+    {
+      "name": "ViewTransforms",
+      "name_hash_hex": "0x376f8fc1",
+      "binding_slots": [
+        "dynamic(subsystem+0x1e8)",
+        18
+      ],
+      "binding_scope": "global_subsystem_and_postpass",
+      "is_core_5": true,
+      "is_bonus": false,
+      "cstring_va": "0x10110ba34",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cd9af0",
+        "0x100cf7d70"
+      ],
+      "array_dims_note": "Fixed layout (no arrays). Upload size 400 B verified at fn_100cf7d70.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 400,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uCameraPosition",
+          "glsl_type": "vec3",
+          "c_type": "float[3]",
+          "offset": 0,
+          "size": 12,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uViewMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 16,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "preceding_implicit_padding_bytes": 4,
+          "precision": "highp"
+        },
+        {
+          "name": "uInvViewMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 80,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uProjectionMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 144,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uViewProjMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 208,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uInvViewProjMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 272,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uZBufferParams",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 336,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uViewportLookupScale",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 352,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uViewportOffsetScale",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 368,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uFullScreenLookupScale",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 384,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ],
+      "verified_upload_size_bytes": 400
+    },
+    {
+      "name": "ModelConsts",
+      "name_hash_hex": "0x013430ac",
+      "binding_slots": [
+        18
+      ],
+      "binding_scope": "pass_local",
+      "is_core_5": true,
+      "is_bonus": false,
+      "cstring_va": "0x1010f362d",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100c51040"
+      ],
+      "array_dims_note": "Fixed layout (no arrays).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 96,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uModelMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 0,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uPointLightIndicesClampLimits",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 64,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uPointLightIndicesLevel",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 80,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uModelConsts_spare1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 84,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uModelConsts_spare2",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 88,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uModelConsts_spare3",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 92,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        }
+      ]
+    },
+    {
+      "name": "TerrainConsts",
+      "name_hash_hex": "0x9a1f3608",
+      "binding_slots": [
+        18
+      ],
+      "binding_scope": "pass_local",
+      "is_core_5": true,
+      "is_bonus": false,
+      "cstring_va": "0x1010f2b8c",
+      "assembler_va": "0x100bea480",
+      "binder_vas": [
+        "0x100bea2f0"
+      ],
+      "array_dims_note": "Fixed layout; fn_100bea480 unconditionally appends uStippleTransparencyClipParams (vec4) before UNIFORM_BUFFER_END.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 128,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uModelMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 0,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uFade",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 64,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uPointLightIndicesLevel",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 68,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uGridSize",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 72,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uTerrainConsts_Spare1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 76,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uPointLightIndicesClampLimits",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 80,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uAtlasMeta",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 96,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uStippleTransparencyClipParams",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 112,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ]
+    },
+    {
+      "name": "WaterShaderConsts",
+      "name_hash_hex": "0x88f8d181",
+      "binding_slots": [
+        23
+      ],
+      "binding_scope": "pass_local",
+      "is_core_5": true,
+      "is_bonus": false,
+      "cstring_va": "0x1010f3e55",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100bf1560"
+      ],
+      "array_dims_note": "Fixed layout (single mat4).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 64,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uModelMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 0,
+          "size": 64,
+          "align": 16,
+          "array_len": null
+        }
+      ]
+    },
+    {
+      "name": "SunlightShadows",
+      "name_hash_hex": "0x36f51266",
+      "binding_slots": [
+        "dynamic(subsystem+0x310)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": true,
+      "is_bonus": false,
+      "cstring_va": "0x1010f4362",
+      "assembler_va": "0x100c8d220",
+      "binder_vas": [
+        "0x100d02a20"
+      ],
+      "array_dims_note": "Compile-time constant MAX_SHADOW_CASCADES = 4 verified from fn_100c8d220 (emits literal 4 for all 6 cascade arrays).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 720,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uSunlightViewMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 0,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uCascadeFrustumViewDepths",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 64,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uMappingParams",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 80,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uSunlightFadeAttenParams",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 96,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uSunlightProjTexMatScale",
+          "glsl_type": "vec4",
+          "c_type": "float[4][4]",
+          "offset": 112,
+          "size": 64,
+          "align": 16,
+          "array_len": 4,
+          "array_stride": 16,
+          "precision": "highp"
+        },
+        {
+          "name": "uSunlightProjTexMatOffset",
+          "glsl_type": "vec4",
+          "c_type": "float[4][4]",
+          "offset": 176,
+          "size": 64,
+          "align": 16,
+          "array_len": 4,
+          "array_stride": 16,
+          "precision": "highp"
+        },
+        {
+          "name": "uSunlightViewProjTexMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4][4]",
+          "offset": 240,
+          "size": 256,
+          "align": 16,
+          "array_len": 4,
+          "array_stride": 64,
+          "precision": "highp"
+        },
+        {
+          "name": "uCascadeWorldBoundingSpheres",
+          "glsl_type": "vec4",
+          "c_type": "float[4][4]",
+          "offset": 496,
+          "size": 64,
+          "align": 16,
+          "array_len": 4,
+          "array_stride": 16,
+          "precision": "highp"
+        },
+        {
+          "name": "uCascadeMinAtlasExtents",
+          "glsl_type": "vec4",
+          "c_type": "float[4][4]",
+          "offset": 560,
+          "size": 64,
+          "align": 16,
+          "array_len": 4,
+          "array_stride": 16,
+          "precision": "highp"
+        },
+        {
+          "name": "uCascadeMaxAtlasExtents",
+          "glsl_type": "vec4",
+          "c_type": "float[4][4]",
+          "offset": 624,
+          "size": 64,
+          "align": 16,
+          "array_len": 4,
+          "array_stride": 16,
+          "precision": "highp"
+        },
+        {
+          "name": "uCascadeSplitSelectionFlags",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 688,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uSunlightShadowsDummy",
+          "glsl_type": "vec3",
+          "c_type": "float[3]",
+          "offset": 704,
+          "size": 12,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uLowShadowQualityDepth",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 716,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ]
+    },
+    {
+      "name": "BatchConsts",
+      "name_hash_hex": "0x0a41be53",
+      "binding_slots": [
+        19
+      ],
+      "binding_scope": "pass_local",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f3527",
+      "assembler_va": "0x100c513d0",
+      "binder_vas": [
+        "0x100c51040"
+      ],
+      "array_dims_note": "Fixed layout; fn_100c513d0 unconditionally appends uStippleTransparencyClipParams (vec4) before UNIFORM_BUFFER_END.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 64,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uTint",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 0,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uHighlightScale",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 16,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uVertexScale",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 20,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uFade",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 24,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uAlphaTestThreshold",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 28,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uAtlasMeta",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 32,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uStippleTransparencyClipParams",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 48,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ]
+    },
+    {
+      "name": "BilloardConsts",
+      "name_hash_hex": "0xd9330644",
+      "binding_slots": [
+        19
+      ],
+      "binding_scope": "pass_local",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f33dd",
+      "assembler_va": "0x100c41c50",
+      "binder_vas": [
+        "0x100c41a10"
+      ],
+      "array_dims_note": "Fixed layout (note original spelling 'BilloardConsts' preserved in binary & hash 0xd9330644). fn_100c41c50 appends only UNIFORM_BUFFER_END.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 96,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uModelMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 0,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uFade",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 64,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uAlphaTestThreshold",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 68,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uBilloardConsts_Spare1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 72,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uBilloardConsts_Spare2",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 76,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uAtlasMeta",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 80,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ]
+    },
+    {
+      "name": "CausticsConsts",
+      "name_hash_hex": "0x5adf6a46",
+      "binding_slots": [
+        "dynamic(subsystem+0x2a0)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010fd2b9",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100ce8d80"
+      ],
+      "array_dims_note": "Fixed layout (no arrays).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 144,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uCausticsViewProjMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 0,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uCausticsMapSize",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 64,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uCausticsComputeResolution",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 80,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uCausticsFade",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 96,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uCausticsScale",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 112,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uCausticsRefractionScale",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 116,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uCausticsPlaneHeight",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 120,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uCausticsConsts_pad1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 124,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uCausticsOverWaterFade",
+          "glsl_type": "vec2",
+          "c_type": "float[2]",
+          "offset": 128,
+          "size": 8,
+          "align": 8,
+          "array_len": null
+        },
+        {
+          "name": "uCausticsConsts_Pad1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 136,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uCausticsConsts_Pad2",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 140,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        }
+      ]
+    },
+    {
+      "name": "CubeMapBlendConsts",
+      "name_hash_hex": "0x533f80b9",
+      "binding_slots": [
+        "dynamic(subsystem+0x70)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f7812",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cebb80"
+      ],
+      "array_dims_note": "Fixed layout (16 B upload verified at fn_100cebb80).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 16,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uCubemapFace",
+          "glsl_type": "int",
+          "c_type": "int32_t",
+          "offset": 0,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uLerpValue",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 4,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uCubeMapBlendConsts_Pad1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 8,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uCubeMapBlendConsts_Pad2",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 12,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        }
+      ],
+      "verified_upload_size_bytes": 16
+    },
+    {
+      "name": "DebugConsts",
+      "name_hash_hex": "0x183240e6",
+      "binding_slots": [
+        "dynamic(subsystem+0x38)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010fd6e7",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100ce9690"
+      ],
+      "array_dims_note": "Fixed layout (no arrays).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 64,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uDebugMode",
+          "glsl_type": "int",
+          "c_type": "int32_t",
+          "offset": 0,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uDebugEmissiveScale",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 4,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "mediump"
+        },
+        {
+          "name": "uDebugEmissiveMaskMultiplier",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 8,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "mediump"
+        },
+        {
+          "name": "uDebugMaterialHighlight",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 12,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uDebugInstanceColour",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 16,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uDebugTexelDensity",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 32,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "mediump"
+        },
+        {
+          "name": "uDebugTerrainSpecular",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 48,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "mediump"
+        }
+      ]
+    },
+    {
+      "name": "GlobalEnvMappingConsts",
+      "name_hash_hex": "0xbb307621",
+      "binding_slots": [
+        "dynamic(subsystem+0x70)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010fd951",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cea250"
+      ],
+      "array_dims_note": "Fixed layout (single vec4).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 16,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uGlobalEnvironmentMappingParams",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 0,
+          "size": 16,
+          "align": 16,
+          "array_len": null
+        }
+      ]
+    },
+    {
+      "name": "IrradianceSHCoefs",
+      "name_hash_hex": "0x7e0bcbd4",
+      "binding_slots": [
+        "dynamic(subsystem+0xb0)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f47d2",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cec8a0"
+      ],
+      "array_dims_note": "Fixed constant IRRADIANCE_COEFFICIENT_TERMS = 7 (L0/L1/L2 spherical harmonic irradiance terms).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 112,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uIrradianceSHCoefs",
+          "glsl_type": "vec4",
+          "c_type": "float[7][4]",
+          "offset": 0,
+          "size": 112,
+          "align": 16,
+          "array_len": 7,
+          "array_stride": 16,
+          "precision": "mediump"
+        }
+      ]
+    },
+    {
+      "name": "ParticleConsts",
+      "name_hash_hex": "0x603382c3",
+      "binding_slots": [
+        19
+      ],
+      "binding_scope": "pass_local",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f30f9",
+      "assembler_va": "0x100c2aa70",
+      "binder_vas": [
+        "0x100c292b0"
+      ],
+      "array_dims_note": "Compile-time constants MAX_LOCALSPACE_EMITTERS_PER_BATCH = 8 and MAX_UV_SCROLL_EMITTERS_PER_BATCH = 8 verified from fn_100c2aa70. Note std140 array stride rounds uvec2[8] elements to 16 B each.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 1056,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uParticleInvSoftScale",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 0,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uParticleConsts_Spare0",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 4,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uParticleConsts_Spare1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 8,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uParticleConsts_Spare2",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 12,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uAtlasMeta",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 16,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uParticleEmitterTransformRanges",
+          "glsl_type": "uvec2",
+          "c_type": "rt7_std140_uvec2_elem_t[8]",
+          "offset": 32,
+          "size": 128,
+          "align": 16,
+          "array_len": 8,
+          "array_stride": 16,
+          "precision": "highp"
+        },
+        {
+          "name": "uParticleEmitterTransforms",
+          "glsl_type": "mat4",
+          "c_type": "float[8][4][4]",
+          "offset": 160,
+          "size": 512,
+          "align": 16,
+          "array_len": 8,
+          "array_stride": 64,
+          "precision": "highp"
+        },
+        {
+          "name": "uParticleEmitterUVScrollRanges",
+          "glsl_type": "uvec2",
+          "c_type": "rt7_std140_uvec2_elem_t[8]",
+          "offset": 672,
+          "size": 128,
+          "align": 16,
+          "array_len": 8,
+          "array_stride": 16,
+          "precision": "highp"
+        },
+        {
+          "name": "uParticleEmitterUVScrollRegionOffsetAndSize",
+          "glsl_type": "vec4",
+          "c_type": "float[8][4]",
+          "offset": 800,
+          "size": 128,
+          "align": 16,
+          "array_len": 8,
+          "array_stride": 16,
+          "precision": "highp"
+        },
+        {
+          "name": "uParticleEmitterUVScrollRateAndRadialFalloff",
+          "glsl_type": "vec4",
+          "c_type": "float[8][4]",
+          "offset": 928,
+          "size": 128,
+          "align": 16,
+          "array_len": 8,
+          "array_stride": 16,
+          "precision": "highp"
+        }
+      ]
+    },
+    {
+      "name": "PlanarReflectionConsts",
+      "name_hash_hex": "0x7e338ee6",
+      "binding_slots": [
+        "dynamic(subsystem+0x3e0)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f39e1",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100d00340"
+      ],
+      "array_dims_note": "Fixed layout (no arrays).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 16,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uWaterReflectionMapContribution",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 0,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uWaterReflectionStrength",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 4,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uPlanarReflectionConsts_pad1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 8,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uPlanarReflectionConsts_pad2",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 12,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        }
+      ]
+    },
+    {
+      "name": "PointLightIndices",
+      "name_hash_hex": "0xc400053a",
+      "binding_slots": [
+        5,
+        "dynamic(subsystem+0x68)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f4d27",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100c51040",
+        "0x100bea2f0",
+        "0x100cfe520"
+      ],
+      "array_dims_note": "Fixed 32 vec4 entries (uPointLightData[32] = 512 B).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 512,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uPointLightData",
+          "glsl_type": "vec4",
+          "c_type": "float[32][4]",
+          "offset": 0,
+          "size": 512,
+          "align": 16,
+          "array_len": 32,
+          "array_stride": 16,
+          "precision": "highp"
+        }
+      ]
+    },
+    {
+      "name": "PointLightShadows",
+      "name_hash_hex": "0x96bb1bc6",
+      "binding_slots": [
+        "dynamic(subsystem+0x500)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f50ab",
+      "assembler_va": "0x100c94fb0",
+      "binder_vas": [
+        "0x100d01fe0"
+      ],
+      "array_dims_note": "Compile-time constant 4 shadow-casting point lights verified from fn_100c94fb0 (uPointLightSMConsts[4]).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 592,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uPointLightSMConsts",
+          "glsl_type": "PointLightSMConsts",
+          "c_type": "rt7_PointLightSMConsts_t[4]",
+          "offset": 0,
+          "size": 576,
+          "align": 16,
+          "array_len": 4,
+          "array_stride": 144
+        },
+        {
+          "name": "uPointLightSMMaxViewDistance",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 576,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ]
+    },
+    {
+      "name": "SkyBoxConsts",
+      "name_hash_hex": "0x6c3634e7",
+      "binding_slots": [
+        18
+      ],
+      "binding_scope": "pass_local",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010fc3b7",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cd7ef0"
+      ],
+      "array_dims_note": "Fixed layout (GLSL bool is 4 B in std140).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 176,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uProjectionMatrix",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 0,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uSkyBoxUseFirst",
+          "glsl_type": "bool",
+          "c_type": "uint32_t",
+          "offset": 64,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uSkyBoxUseSecond",
+          "glsl_type": "bool",
+          "c_type": "uint32_t",
+          "offset": 68,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uSkyBoxInterpolant",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 72,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uExposure",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 76,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uGradientHandles",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 80,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uGradientEasings",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 96,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uGradientColours",
+          "glsl_type": "mat4",
+          "c_type": "float[4][4]",
+          "offset": 112,
+          "size": 64,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ]
+    },
+    {
+      "name": "StippleCutoutConsts",
+      "name_hash_hex": "0xdebce74c",
+      "binding_slots": [
+        "dynamic(subsystem+0x80)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010fc5be",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cd82d0"
+      ],
+      "array_dims_note": "Fixed layout (2 vec4s).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 32,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uStippleCutoutPosDepthVisibility",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 0,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uStippleCutoutStartRangeAndMinAlpha",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 16,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ]
+    },
+    {
+      "name": "Sunlight",
+      "name_hash_hex": "0xb3733beb",
+      "binding_slots": [
+        "dynamic(subsystem+0x130)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f4709",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cffbd0"
+      ],
+      "array_dims_note": "Fixed layout. Crucial std140 packing: float uDummy packs at +0x2C immediately after vec3 uSunColour (+0x20..+0x2B), yielding 48 B total.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 48,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uInvSunDirection",
+          "glsl_type": "vec3",
+          "c_type": "float[3]",
+          "offset": 0,
+          "size": 12,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uAmbientColour",
+          "glsl_type": "vec3",
+          "c_type": "float[3]",
+          "offset": 16,
+          "size": 12,
+          "align": 16,
+          "array_len": null,
+          "preceding_implicit_padding_bytes": 4,
+          "precision": "mediump"
+        },
+        {
+          "name": "uSunColour",
+          "glsl_type": "vec3",
+          "c_type": "float[3]",
+          "offset": 32,
+          "size": 12,
+          "align": 16,
+          "array_len": null,
+          "preceding_implicit_padding_bytes": 4,
+          "precision": "mediump"
+        },
+        {
+          "name": "uDummy",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 44,
+          "size": 4,
+          "align": 4,
+          "array_len": null,
+          "precision": "mediump"
+        }
+      ]
+    },
+    {
+      "name": "VertexTransformData",
+      "name_hash_hex": "0xa0a42e55",
+      "binding_slots": [
+        20,
+        18
+      ],
+      "binding_scope": "pass_local",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f6890",
+      "assembler_va": "0x100c959b0",
+      "binder_vas": [
+        "0x100c51040",
+        "0x100c41a10"
+      ],
+      "array_dims_note": "Compile-time constants verified from fn_100c959b0: uBoneTransforms[387] (0x183 = 129 bones x 3 vec4 affine rows), uLabelDeltas[65] (0x41), uBillboardLabelTransforms[20] (0x14).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 7568,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uBoneTransforms",
+          "glsl_type": "vec4",
+          "c_type": "float[387][4]",
+          "offset": 0,
+          "size": 6192,
+          "align": 16,
+          "array_len": 387,
+          "array_stride": 16
+        },
+        {
+          "name": "uLabelDeltas",
+          "glsl_type": "vec4",
+          "c_type": "float[65][4]",
+          "offset": 6192,
+          "size": 1040,
+          "align": 16,
+          "array_len": 65,
+          "array_stride": 16
+        },
+        {
+          "name": "uBillboardLabelTransforms",
+          "glsl_type": "vec4",
+          "c_type": "float[20][4]",
+          "offset": 7232,
+          "size": 320,
+          "align": 16,
+          "array_len": 20,
+          "array_stride": 16
+        },
+        {
+          "name": "uSmoothSkinning",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 7552,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uVertexTransformData_Spare1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 7556,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uVertexTransformData_Spare2",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 7560,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uVertexTransformData_Spare3",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 7564,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        }
+      ]
+    },
+    {
+      "name": "WaterCommonConsts",
+      "name_hash_hex": "0x90c85e59",
+      "binding_slots": [
+        "dynamic(subsystem+0x70)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010fc6ae",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cdb0a0"
+      ],
+      "array_dims_note": "Fixed layout (3 vec4s).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 48,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uWaterFeatureFlags",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 0,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "lowp"
+        },
+        {
+          "name": "uWaterNormalMapTextureScales_FlowNoiseScale",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 16,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uWaterNormalBRDFParams",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 32,
+          "size": 16,
+          "align": 16,
+          "array_len": null
+        }
+      ]
+    },
+    {
+      "name": "WaterEmissiveConsts",
+      "name_hash_hex": "0x240172e3",
+      "binding_slots": [
+        "dynamic(subsystem+0x90)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010fc796",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cdb680"
+      ],
+      "array_dims_note": "Fixed layout (64 B).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 64,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uWaterEmissiveColourEmissiveSource",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 0,
+          "size": 16,
+          "align": 16,
+          "array_len": null
+        },
+        {
+          "name": "uEmissiveScale_MapRefractionDepth_EmissiveMapMode_EmissiveMapExists",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 16,
+          "size": 16,
+          "align": 16,
+          "array_len": null
+        },
+        {
+          "name": "uEmissiveFlowSpeed_EmissiveFlowRotation_EmissiveUVScale",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 32,
+          "size": 16,
+          "align": 16,
+          "array_len": null
+        },
+        {
+          "name": "uEmissiveMapScale_EmissiveUVMode",
+          "glsl_type": "vec2",
+          "c_type": "float[2]",
+          "offset": 48,
+          "size": 8,
+          "align": 8,
+          "array_len": null
+        },
+        {
+          "name": "uEmissiveBlend",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 56,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uPad1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 60,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        }
+      ]
+    },
+    {
+      "name": "WaterExtinctionFoamConsts",
+      "name_hash_hex": "0x022a3330",
+      "binding_slots": [
+        "dynamic(subsystem+0x80)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010fc92c",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cdbcf0"
+      ],
+      "array_dims_note": "Fixed layout (64 B).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 64,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uWaterExtinctionRGBDepthMetres",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 0,
+          "size": 16,
+          "align": 16,
+          "array_len": null
+        },
+        {
+          "name": "uWaterExtinctionOpaqueWaterColour",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 16,
+          "size": 16,
+          "align": 16,
+          "array_len": null
+        },
+        {
+          "name": "uWaterExtinctionVisibilityMetres",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 32,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uWaterExtinctionVisibilityMetres_Pad1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 36,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uWaterExtinctionVisibilityMetres_Pad2",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 40,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uWaterExtinctionVisibilityMetres_Pad3",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 44,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uWaterFoamScaleFoamDepth",
+          "glsl_type": "vec2",
+          "c_type": "float[2]",
+          "offset": 48,
+          "size": 8,
+          "align": 8,
+          "array_len": null,
+          "precision": "highp"
+        },
+        {
+          "name": "uWaterFoamConsts_Pad1",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 56,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        },
+        {
+          "name": "uWaterFoamConsts_Pad2",
+          "glsl_type": "float",
+          "c_type": "float",
+          "offset": 60,
+          "size": 4,
+          "align": 4,
+          "array_len": null
+        }
+      ]
+    },
+    {
+      "name": "WaterNormalMapSamplingParams",
+      "name_hash_hex": "0x094e6b06",
+      "binding_slots": [
+        "dynamic(subsystem+0x314)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f38db",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cdc9e0"
+      ],
+      "array_dims_note": "Fixed 3-layer normal + 3-layer macro normal sampling weights (7 vec4s = 112 B).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 112,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uSampleWeight_uvDistortion_sparezw",
+          "glsl_type": "vec4",
+          "c_type": "float[3][4]",
+          "offset": 0,
+          "size": 48,
+          "align": 16,
+          "array_len": 3,
+          "array_stride": 16,
+          "precision": "highp"
+        },
+        {
+          "name": "uMacroSampleWeight_uvDistortion_sparezw",
+          "glsl_type": "vec4",
+          "c_type": "float[3][4]",
+          "offset": 48,
+          "size": 48,
+          "align": 16,
+          "array_len": 3,
+          "array_stride": 16,
+          "precision": "highp"
+        },
+        {
+          "name": "uWaterStillWaterNormalStrength_spareyzw",
+          "glsl_type": "vec4",
+          "c_type": "float[4]",
+          "offset": 96,
+          "size": 16,
+          "align": 16,
+          "array_len": null,
+          "precision": "highp"
+        }
+      ]
+    },
+    {
+      "name": "WaterNormalMapTexCoordParams",
+      "name_hash_hex": "0x8252cbff",
+      "binding_slots": [
+        "dynamic(subsystem+0x310)"
+      ],
+      "binding_scope": "global_subsystem",
+      "is_core_5": false,
+      "is_bonus": false,
+      "cstring_va": "0x1010f3ce2",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cdc9e0"
+      ],
+      "array_dims_note": "Fixed 3 + 3 NormalMapTexCoordParams structs (96 B each due to mat2 32 B std140 column padding -> 576 B total).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 576,
+      "trailing_padding_bytes": 0,
+      "fields": [
+        {
+          "name": "uWaterNormalMapTexCoordParams",
+          "glsl_type": "NormalMapTexCoordParams",
+          "c_type": "rt7_NormalMapTexCoordParams_t[3]",
+          "offset": 0,
+          "size": 288,
+          "align": 16,
+          "array_len": 3,
+          "array_stride": 96
+        },
+        {
+          "name": "uWaterNormalMapMacroTexCoordParams",
+          "glsl_type": "NormalMapTexCoordParams",
+          "c_type": "rt7_NormalMapTexCoordParams_t[3]",
+          "offset": 288,
+          "size": 288,
+          "align": 16,
+          "array_len": 3,
+          "array_stride": 96
+        }
+      ]
+    },
+    {
+      "name": "VolumetricScatteringConsts",
+      "name_hash_hex": "0x15fa7843",
+      "binding_slots": [
+        18,
+        19,
+        20,
+        21,
+        22
+      ],
+      "binding_scope": "pass_local",
+      "is_core_5": false,
+      "is_bonus": true,
+      "cstring_va": "0x1010f2cfa",
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100c51040",
+        "0x100c41a10",
+        "0x100bf1560",
+        "0x100c292b0",
+        "0x100cf7d70"
+      ],
+      "array_dims_note": "Bound across models (slot 21), billboards (slot 20), water (slot 22), particles (slot 18), and volumetric resolve passes (slot 19). GLSL block body resides outside the 25-block export slice.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": null,
+      "trailing_padding_bytes": null,
+      "fields": []
+    },
+    {
+      "name": "TemporalReprojectionConsts",
+      "name_hash_hex": "0x7fdd7457",
+      "binding_slots": [
+        19
+      ],
+      "binding_scope": "pass_local",
+      "is_core_5": false,
+      "is_bonus": true,
+      "cstring_va": null,
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cf7d70"
+      ],
+      "array_dims_note": "Bound in volumetric temporal reprojection pass (fn_100cf7d70); exact 96 B (0x60) upload observed (pass_state+0x2f0..0x34f = 64 B prev-view-proj mat4 + 32 B temporal blend/history flags).",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 96,
+      "trailing_padding_bytes": 0,
+      "fields": [],
+      "verified_upload_size_bytes": 96
+    },
+    {
+      "name": "BilateralBlur",
+      "name_hash_hex": "0xe88a214c",
+      "binding_slots": [
+        0
+      ],
+      "binding_scope": "post_process_standalone",
+      "is_core_5": false,
+      "is_bonus": true,
+      "cstring_va": null,
+      "assembler_va": null,
+      "binder_vas": [
+        "0x100cf7d70"
+      ],
+      "array_dims_note": "Bound in volumetric bilateral blur pass (fn_100cf7d70); 16 B (1 vec4) upload observed: {invWidth/0, 0/invHeight, depthThreshold, 0.0}.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": 16,
+      "trailing_padding_bytes": 0,
+      "fields": [],
+      "verified_upload_size_bytes": 16
+    },
+    {
+      "name": "DepthDownsampleConsts",
+      "name_hash_hex": "0xbfd05dd6",
+      "binding_slots": [],
+      "binding_scope": "post_process_referenced_string",
+      "is_core_5": false,
+      "is_bonus": true,
+      "cstring_va": "0x1010f2d23",
+      "assembler_va": null,
+      "binder_vas": [],
+      "array_dims_note": "Named UBO string observed in binary cstring region; GLSL block definition not in the 25-block export slice.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": null,
+      "trailing_padding_bytes": null,
+      "fields": []
+    },
+    {
+      "name": "SSAOConsts",
+      "name_hash_hex": "0xd8d9a4bb",
+      "binding_slots": [],
+      "binding_scope": "post_process_referenced_string",
+      "is_core_5": false,
+      "is_bonus": true,
+      "cstring_va": "0x1010f2df9",
+      "assembler_va": null,
+      "binder_vas": [],
+      "array_dims_note": "Named UBO string observed in binary cstring region; GLSL block definition not in the 25-block export slice.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": null,
+      "trailing_padding_bytes": null,
+      "fields": []
+    },
+    {
+      "name": "GeometryBlurConsts",
+      "name_hash_hex": "0x33fd173a",
+      "binding_slots": [],
+      "binding_scope": "post_process_referenced_string",
+      "is_core_5": false,
+      "is_bonus": true,
+      "cstring_va": "0x1010f2e0d",
+      "assembler_va": null,
+      "binder_vas": [],
+      "array_dims_note": "Named UBO string observed in binary cstring region; GLSL block definition not in the 25-block export slice.",
+      "std140_align_bytes": 16,
+      "std140_size_bytes": null,
+      "trailing_padding_bytes": null,
+      "fields": []
+    }
+  ]
+}

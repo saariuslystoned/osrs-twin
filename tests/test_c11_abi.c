@@ -1,0 +1,386 @@
+/*
+ * freerunescape - C11 Public ABI & Core Kernel Verification Suite
+ *
+ * Copyright 2026 FreeRuneScape Contributors
+ * SPDX-License-Identifier: Apache-2.0
+ *
+ * Strictly compiled under: -std=c11 -O2 -Wall -Wextra -Werror
+ */
+#include "freerunescape.h"
+
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+/* =========================================================================
+ * Compile-Time ABI _Static_assert Checks
+ * ========================================================================= */
+
+#if defined(__LP64__) || defined(_WIN64) || defined(__x86_64__) || defined(__aarch64__)
+_Static_assert(sizeof(frs_rt7_functor_t) == 0xC0u, "frs_rt7_functor_t size must be 0xC0 (192 B)");
+_Static_assert(_Alignof(frs_rt7_functor_t) == 16u, "frs_rt7_functor_t alignment must be 16 B");
+_Static_assert(offsetof(frs_rt7_functor_t, invoke) == 0x00u, "invoke offset must be +0x00");
+_Static_assert(offsetof(frs_rt7_functor_t, payload) == 0x10u, "payload offset must be +0x10");
+_Static_assert(offsetof(frs_rt7_functor_t, move_construct) == 0xB0u, "move_construct offset must be +0xB0");
+_Static_assert(offsetof(frs_rt7_functor_t, destroy) == 0xB8u, "destroy offset must be +0xB8");
+#endif
+
+/* 5 core RuneTek 7 std140 UBO shadow structs */
+_Static_assert(sizeof(frs_ubo_view_transforms_t) == 400u, "ViewTransforms size must be 400 B");
+_Static_assert(_Alignof(frs_ubo_view_transforms_t) == 16u, "ViewTransforms align must be 16 B");
+_Static_assert(offsetof(frs_ubo_view_transforms_t, uCameraPosition) == 0u, "uCameraPosition +0");
+_Static_assert(offsetof(frs_ubo_view_transforms_t, uViewMatrix) == 16u, "uViewMatrix +16");
+_Static_assert(offsetof(frs_ubo_view_transforms_t, uInvViewMatrix) == 80u, "uInvViewMatrix +80");
+_Static_assert(offsetof(frs_ubo_view_transforms_t, uProjectionMatrix) == 144u, "uProjectionMatrix +144");
+_Static_assert(offsetof(frs_ubo_view_transforms_t, uViewProjMatrix) == 208u, "uViewProjMatrix +208");
+_Static_assert(offsetof(frs_ubo_view_transforms_t, uInvViewProjMatrix) == 272u, "uInvViewProjMatrix +272");
+_Static_assert(offsetof(frs_ubo_view_transforms_t, uZBufferParams) == 336u, "uZBufferParams +336");
+_Static_assert(offsetof(frs_ubo_view_transforms_t, uViewportLookupScale) == 352u, "uViewportLookupScale +352");
+_Static_assert(offsetof(frs_ubo_view_transforms_t, uViewportOffsetScale) == 368u, "uViewportOffsetScale +368");
+_Static_assert(offsetof(frs_ubo_view_transforms_t, uFullScreenLookupScale) == 384u, "uFullScreenLookupScale +384");
+
+_Static_assert(sizeof(frs_ubo_model_consts_t) == 96u, "ModelConsts size must be 96 B");
+_Static_assert(_Alignof(frs_ubo_model_consts_t) == 16u, "ModelConsts align must be 16 B");
+_Static_assert(offsetof(frs_ubo_model_consts_t, uModelMatrix) == 0u, "ModelConsts.uModelMatrix +0");
+_Static_assert(offsetof(frs_ubo_model_consts_t, uPointLightIndicesClampLimits) == 64u, "ModelConsts clamp +64");
+_Static_assert(offsetof(frs_ubo_model_consts_t, uPointLightIndicesLevel) == 80u, "ModelConsts level +80");
+
+_Static_assert(sizeof(frs_ubo_terrain_consts_t) == 128u, "TerrainConsts size must be 128 B");
+_Static_assert(_Alignof(frs_ubo_terrain_consts_t) == 16u, "TerrainConsts align must be 16 B");
+_Static_assert(offsetof(frs_ubo_terrain_consts_t, uFade) == 64u, "TerrainConsts.uFade +64");
+_Static_assert(offsetof(frs_ubo_terrain_consts_t, uPointLightIndicesClampLimits) == 80u, "TerrainConsts clamp +80");
+_Static_assert(offsetof(frs_ubo_terrain_consts_t, uAtlasMeta) == 96u, "TerrainConsts.uAtlasMeta +96");
+_Static_assert(offsetof(frs_ubo_terrain_consts_t, uStippleTransparencyClipParams) == 112u, "TerrainConsts stipple +112");
+
+_Static_assert(sizeof(frs_ubo_water_shader_consts_t) == 64u, "WaterShaderConsts size must be 64 B");
+_Static_assert(_Alignof(frs_ubo_water_shader_consts_t) == 16u, "WaterShaderConsts align must be 16 B");
+_Static_assert(offsetof(frs_ubo_water_shader_consts_t, uModelMatrix) == 0u, "WaterShaderConsts.uModelMatrix +0");
+
+_Static_assert(sizeof(frs_ubo_sunlight_shadows_t) == 720u, "SunlightShadows size must be 720 B");
+_Static_assert(_Alignof(frs_ubo_sunlight_shadows_t) == 16u, "SunlightShadows align must be 16 B");
+_Static_assert(offsetof(frs_ubo_sunlight_shadows_t, uCascadeFrustumViewDepths) == 64u, "SunlightShadows depths +64");
+_Static_assert(offsetof(frs_ubo_sunlight_shadows_t, uSunlightProjTexMatScale) == 112u, "SunlightShadows scale +112");
+_Static_assert(offsetof(frs_ubo_sunlight_shadows_t, uSunlightProjTexMatOffset) == 176u, "SunlightShadows offset +176");
+_Static_assert(offsetof(frs_ubo_sunlight_shadows_t, uSunlightViewProjTexMatrix) == 240u, "SunlightShadows mat +240");
+_Static_assert(offsetof(frs_ubo_sunlight_shadows_t, uCascadeWorldBoundingSpheres) == 496u, "SunlightShadows spheres +496");
+_Static_assert(offsetof(frs_ubo_sunlight_shadows_t, uCascadeSplitSelectionFlags) == 688u, "SunlightShadows split +688");
+_Static_assert(offsetof(frs_ubo_sunlight_shadows_t, uLowShadowQualityDepth) == 716u, "SunlightShadows low depth +716");
+
+/* 32-bit collision mask invariants */
+_Static_assert(sizeof(frs_collision_flag_t) == 4u, "frs_collision_flag_t must be 4 bytes");
+_Static_assert(FRS_COL_WALK_BLOCK_FLAGS == 0x000000FFu, "WALK_BLOCK_FLAGS mismatch");
+_Static_assert(FRS_COL_VIS_BLOCK_FLAGS == 0x0001FE00u, "VIS_BLOCK_FLAGS mismatch");
+_Static_assert(FRS_COL_SQ_BLOCKED == 0x01240100u, "SQ_BLOCKED mismatch");
+_Static_assert(FRS_COL_NPC_SQ_BLOCKED == 0x01040100u, "NPC_SQ_BLOCKED mismatch");
+_Static_assert((FRS_COL_SQ_BLOCKED ^ FRS_COL_NPC_SQ_BLOCKED) == FRS_COL_WR_GRND, "SQ_BLOCKED delta must be WR_GRND");
+_Static_assert(FRS_COL_LOS_INTERMEDIATE_N == 0x010A0400u, "LOS_INTERMEDIATE_N mismatch");
+_Static_assert(FRS_COL_LOS_INTERMEDIATE_E == 0x010A1000u, "LOS_INTERMEDIATE_E mismatch");
+_Static_assert(FRS_COL_LOS_INTERMEDIATE_S == 0x010A4000u, "LOS_INTERMEDIATE_S mismatch");
+_Static_assert(FRS_COL_LOS_INTERMEDIATE_W == 0x010B0000u, "LOS_INTERMEDIATE_W mismatch");
+_Static_assert((FRS_COL_PL_WALK_NW ^ FRS_COL_NPC_WALK_NW) == FRS_COL_WR_GRND, "PL/NPC NW diff WR_GRND");
+
+/* 65 Lua event IDs & CS2 VM limits */
+_Static_assert(FRS_LUA_EVENT_TOTAL_COUNT == 65u, "Lua event total count must be 65");
+_Static_assert(FRS_LUA_EVENT_NULL_EVENT == -1, "NULL_EVENT must be -1");
+_Static_assert(FRS_LUA_EVENT_GLOBAL_MIN == 0, "GLOBAL_MIN must be 0");
+_Static_assert(FRS_LUA_EVENT_GLOBAL_MAX == 62, "GLOBAL_MAX must be 62");
+_Static_assert(FRS_LUA_EVENT_COUNT == 63, "COUNT must be 63");
+
+_Static_assert(FRS_CS2_STACK_CAPACITY == 1000u, "CS2 stack capacity must be 1000");
+_Static_assert(FRS_CS2_CALL_DEPTH_MAX == 50u, "CS2 call depth max must be 50");
+_Static_assert(FRS_CS2_ARRAY_LENGTH_CAP == 5000u, "CS2 array length cap must be 5000");
+_Static_assert(FRS_CS2_TRIGGEROP_MAX_DEPTH == 10u, "CS2 triggerop max depth must be 10");
+_Static_assert(FRS_CS2_OBJ_VARIANT_BYTES == 40u, "CS2 obj variant bytes must be 40");
+_Static_assert(FRS_CS2_CALL_FRAME_BYTES == 96u, "CS2 call frame bytes must be 96");
+_Static_assert(FRS_CS2_DEFAULT_EXEC_BUDGET == 100000u, "CS2 default exec budget must be 100000");
+
+/* =========================================================================
+ * Minimal Assertion Harness
+ * ========================================================================= */
+
+static int g_checks_run = 0;
+
+#define CHECK(cond, msg)                                                      \
+  do {                                                                        \
+    g_checks_run++;                                                           \
+    if (!(cond)) {                                                            \
+      fprintf(stderr, "[FAIL] %s:%d: %s (%s)\n", __FILE__, __LINE__, (msg),   \
+              #cond);                                                         \
+      exit(1);                                                                \
+    }                                                                         \
+  } while (0)
+
+static void test_defaults_and_hashes(void) {
+  frs_twin_config_t cfg = frs_twin_config_default();
+  CHECK(cfg.struct_size == sizeof(frs_twin_config_t), "config struct_size");
+  CHECK(cfg.mock_mode == 1, "default mock_mode must be 1 (offline)");
+  CHECK(cfg.tick_ms == FRS_TICK_MS, "default tick_ms must be 600");
+
+  frs_cs2_vm_limits_t lim = frs_cs2_vm_limits_default();
+  CHECK(lim.int_stack_capacity == 1000u, "CS2 int_stack_capacity");
+  CHECK(lim.obj_stack_capacity == 1000u, "CS2 obj_stack_capacity");
+  CHECK(lim.long_stack_capacity == 1000u, "CS2 long_stack_capacity");
+  CHECK(lim.call_depth_max == 50u, "CS2 call_depth_max");
+  CHECK(lim.array_length_cap == 5000u, "CS2 array_length_cap");
+  CHECK(lim.triggerop_max_depth == 10u, "CS2 triggerop_max_depth");
+  CHECK(lim.obj_variant_bytes == 40u, "CS2 obj_variant_bytes");
+  CHECK(lim.call_frame_bytes == 96u, "CS2 call_frame_bytes");
+  CHECK(lim.default_exec_budget == 100000u, "CS2 default_exec_budget");
+
+  /* FNV-1 32-bit hashes for all 5 core RuneTek 7 UBO blocks */
+  CHECK(frs_fnv1_32("ViewTransforms") == FRS_UBO_HASH_VIEW_TRANSFORMS, "ViewTransforms FNV-1 hash");
+  CHECK(frs_fnv1_32("ModelConsts") == FRS_UBO_HASH_MODEL_CONSTS, "ModelConsts FNV-1 hash");
+  CHECK(frs_fnv1_32("TerrainConsts") == FRS_UBO_HASH_TERRAIN_CONSTS, "TerrainConsts FNV-1 hash");
+  CHECK(frs_fnv1_32("WaterShaderConsts") == FRS_UBO_HASH_WATER_SHADER_CONSTS, "WaterShaderConsts FNV-1 hash");
+  CHECK(frs_fnv1_32("SunlightShadows") == FRS_UBO_HASH_SUNLIGHT_SHADOWS, "SunlightShadows FNV-1 hash");
+
+  /* Lua event registry sanity across all 65 entries (-1..63) */
+  CHECK(frs_lua_event_is_global_valid(FRS_LUA_EVENT_NULL_EVENT) == 0, "NULL_EVENT not global valid");
+  CHECK(frs_lua_event_is_global_valid(FRS_LUA_EVENT_COUNT) == 0, "COUNT not global valid");
+  for (int id = FRS_LUA_EVENT_GLOBAL_MIN; id <= FRS_LUA_EVENT_GLOBAL_MAX; ++id) {
+    CHECK(frs_lua_event_is_global_valid((frs_lua_event_id_t)id) == 1, "global event 0..62 valid");
+    const char* name = frs_lua_event_name((frs_lua_event_id_t)id);
+    CHECK(name != NULL && name[0] != '\0', "global event has non-empty name");
+  }
+  CHECK(frs_lua_event_name(FRS_LUA_EVENT_NULL_EVENT) != NULL, "NULL_EVENT has name");
+  CHECK(frs_lua_event_name(FRS_LUA_EVENT_COUNT) != NULL, "COUNT has name");
+}
+
+static void test_ge_tax(void) {
+  CHECK(frs_ge_tax_gp(-50) == 0, "GE tax negative -> 0");
+  CHECK(frs_ge_tax_gp(0) == 0, "GE tax 0 -> 0");
+  CHECK(frs_ge_tax_gp(49) == 0, "GE tax 49 -> 0 (exempt)");
+  CHECK(frs_ge_tax_gp(50) == 1, "GE tax 50 -> 1");
+  CHECK(frs_ge_tax_gp(99) == 1, "GE tax 99 -> 1 (floor)");
+  CHECK(frs_ge_tax_gp(100) == 2, "GE tax 100 -> 2");
+  CHECK(frs_ge_tax_gp(1000) == 20, "GE tax 1000 -> 20");
+  CHECK(frs_ge_tax_gp(250000000LL) == 5000000LL, "GE tax 250M -> 5M cap boundary");
+  CHECK(frs_ge_tax_gp(500000000LL) == 5000000LL, "GE tax 500M -> 5M cap");
+}
+
+static void test_collision_map(void) {
+  frs_collision_map_t* map = frs_colmap_create(16u, 16u);
+  CHECK(map != NULL, "colmap create");
+  CHECK(frs_colmap_width(map) == 16u && frs_colmap_height(map) == 16u, "colmap dimensions");
+  CHECK(frs_colmap_in_bounds(map, 0, 0) == 1, "in_bounds origin");
+  CHECK(frs_colmap_in_bounds(map, -1, 0) == 0, "oob negative x");
+  CHECK(frs_colmap_in_bounds(map, 16, 0) == 0, "oob >= width");
+  CHECK((frs_colmap_get(map, -1, 0) & FRS_COL_BLOCK_ALL) != 0u, "OOB returns BLOCK_ALL");
+
+  /* Flag manipulation */
+  frs_colmap_set(map, 4, 4, FRS_COL_W_N);
+  frs_colmap_add(map, 4, 4, FRS_COL_ROOF);
+  CHECK(frs_colmap_get(map, 4, 4) == (FRS_COL_W_N | FRS_COL_ROOF), "set + add mask");
+  frs_colmap_clear_mask(map, 4, 4, FRS_COL_ROOF);
+  CHECK(frs_colmap_get(map, 4, 4) == FRS_COL_W_N, "clear_mask");
+  frs_colmap_clear(map);
+  CHECK(frs_colmap_get(map, 4, 4) == FRS_COL_NONE, "colmap clear");
+
+  /* Player vs NPC WR_GRND (bit 21) asymmetry */
+  frs_colmap_set(map, 5, 6, FRS_COL_WR_GRND);
+  CHECK(frs_colmap_can_step_player(map, 5, 5, 0, 1) == 0, "player blocked by WR_GRND");
+  CHECK(frs_colmap_can_step_npc(map, 5, 5, 0, 1) == 1, "NPC ignores WR_GRND");
+  frs_colmap_clear(map);
+
+  /* Bit 19 intermediate LoS asymmetry & target-tile LoS inclusivity */
+  frs_colmap_set(map, 2, 5, FRS_COL_BLOCK_NPC_AND_PLAYERS);
+  CHECK(frs_colmap_line_of_sight(map, 2, 5, 6, 5, 0) == 1,
+        "start tile bit 19 must NOT block LoS (VIS_*_NON_PC)");
+  frs_colmap_clear(map);
+
+  frs_colmap_set(map, 4, 5, FRS_COL_BLOCK_NPC_AND_PLAYERS);
+  CHECK(frs_colmap_line_of_sight(map, 2, 5, 6, 5, 0) == 0,
+        "intermediate tile bit 19 MUST block LoS");
+  frs_colmap_clear(map);
+
+  frs_colmap_set_solid_object(map, 6, 5, 1);
+  CHECK(frs_colmap_line_of_sight(map, 2, 5, 6, 5, 0) == 1,
+        "target tile solid/VIS_LOC must remain LoS-inclusive");
+  CHECK(frs_colmap_line_of_walk(map, 2, 5, 6, 5) == 0,
+        "target tile SQ_BLOCKED must fail lineOfWalk");
+  frs_colmap_clear(map);
+
+  /* Clear lineOfWalk passes; WR_GRND blocks lineOfWalk */
+  CHECK(frs_colmap_line_of_walk(map, 2, 5, 6, 5) == 1, "open lineOfWalk passes");
+  frs_colmap_set(map, 4, 5, FRS_COL_WR_GRND);
+  CHECK(frs_colmap_line_of_walk(map, 2, 5, 6, 5) == 0, "WR_GRND blocks lineOfWalk");
+  frs_colmap_clear(map);
+
+  /* Diagonal no-corner-clip */
+  frs_colmap_set_solid_object(map, 3, 2, 1);
+  CHECK(frs_colmap_can_step_player(map, 2, 2, 1, 1) == 0, "no diagonal corner-clip around E pillar");
+  frs_colmap_clear(map);
+
+  /* Exact BFS around a cardinal fence with a single open gate */
+  CHECK(frs_colmap_add_cardinal_wall(map, 4, 2, 'E', 1) == FRS_OK, "add fence y=2");
+  CHECK(frs_colmap_add_cardinal_wall(map, 4, 3, 'E', 1) == FRS_OK, "add fence y=3");
+  CHECK(frs_colmap_add_cardinal_wall(map, 4, 4, 'E', 1) == FRS_OK, "add fence y=4");
+  CHECK(frs_colmap_can_step_player(map, 4, 3, 1, 0) == 0, "fence blocks direct E step");
+
+  int32_t xs[128];
+  int32_t ys[128];
+  int32_t steps = frs_colmap_bfs_path(map, 3, 3, 6, 3, 0, 0, 512, xs, ys, 128);
+  CHECK(steps > 3 && steps < 64, "BFS finds detour around fence");
+  CHECK(xs[steps - 1] == 6 && ys[steps - 1] == 3, "BFS terminates at exact goal");
+
+  int32_t cx = 3;
+  int32_t cy = 3;
+  for (int32_t i = 0; i < steps; ++i) {
+    int32_t dx = xs[i] - cx;
+    int32_t dy = ys[i] - cy;
+    CHECK(dx >= -1 && dx <= 1 && dy >= -1 && dy <= 1 && (dx != 0 || dy != 0),
+          "BFS step is 1-tile Chebyshev move");
+    CHECK(frs_colmap_can_step_player(map, cx, cy, dx, dy) == 1,
+          "every BFS step is collision-legal");
+    cx = xs[i];
+    cy = ys[i];
+  }
+
+  /* bfs_path_to_any chooses nearer goal */
+  int32_t goal_xs[2] = {10, 1};
+  int32_t goal_ys[2] = {10, 3};
+  int32_t any_steps = frs_colmap_bfs_path_to_any(map, 3, 3, goal_xs, goal_ys, 2u, 0, 0, 512, xs, ys, 128);
+  CHECK(any_steps == 2, "bfs_path_to_any reaches closer goal in 2 steps");
+  CHECK(xs[any_steps - 1] == 1 && ys[any_steps - 1] == 3, "bfs_path_to_any picked (1,3)");
+
+  frs_colmap_destroy(map);
+}
+
+static void test_varstore(void) {
+  frs_varstore_t* store = frs_varstore_create(64u, 32u);
+  CHECK(store != NULL, "varstore create");
+
+  int32_t v = 0;
+  CHECK(frs_varstore_set_varp(store, 10u, -12345) == FRS_OK, "set varp");
+  CHECK(frs_varstore_get_varp(store, 10u, &v) == FRS_OK && v == -12345, "get varp roundtrip");
+
+  /* Two adjacent bit slices inside varp 20: [0..3] (4-bit) and [4..9] (6-bit) */
+  CHECK(frs_varstore_define_varbit(store, 1u, 20u, 0u, 3u) == FRS_OK, "define varbit 1");
+  CHECK(frs_varstore_define_varbit(store, 2u, 20u, 4u, 9u) == FRS_OK, "define varbit 2");
+
+  CHECK(frs_varstore_set_varbit(store, 1u, 11u) == FRS_OK, "set varbit 1 = 11");
+  CHECK(frs_varstore_set_varbit(store, 2u, 42u) == FRS_OK, "set varbit 2 = 42");
+
+  uint32_t vb1 = 0u;
+  uint32_t vb2 = 0u;
+  CHECK(frs_varstore_get_varbit(store, 1u, &vb1) == FRS_OK && vb1 == 11u, "varbit 1 preserved");
+  CHECK(frs_varstore_get_varbit(store, 2u, &vb2) == FRS_OK && vb2 == 42u, "varbit 2 roundtrip");
+  CHECK(frs_varstore_get_varp(store, 20u, &v) == FRS_OK && v == (int32_t)((42u << 4) | 11u),
+        "underlying varp packed accurately");
+
+  /* Reset clears state */
+  frs_varstore_reset(store);
+  CHECK(frs_varstore_get_varp(store, 20u, &v) == FRS_OK && v == 0, "reset clears varps");
+  frs_varstore_destroy(store);
+}
+
+static void test_world_combat_and_respawn(void) {
+  frs_twin_config_t cfg = frs_twin_config_default();
+  cfg.seed = 20261126ULL;
+  cfg.map_width = 16u;
+  cfg.map_height = 16u;
+  cfg.enable_npc_wander = 0;
+
+  frs_world_t* world = frs_world_create(&cfg);
+  CHECK(world != NULL, "world create");
+
+  frs_agent_state_t init_agent;
+  memset(&init_agent, 0, sizeof(init_agent));
+  init_agent.pos.x = 5;
+  init_agent.pos.y = 5;
+  init_agent.pos.plane = 0;
+  init_agent.attack_lvl = 40;
+  init_agent.strength_lvl = 40;
+  init_agent.defence_lvl = 20;
+  init_agent.hitpoints_lvl = 30;
+  init_agent.style = FRS_STYLE_ACCURATE;
+  init_agent.weapon.attack_bonus = 25;
+  init_agent.weapon.strength_bonus = 25;
+  init_agent.weapon.attack_speed_ticks = 4;
+  init_agent.weapon.hitsplat_delay_ticks = 1;
+  init_agent.running = 1;
+  init_agent.target_npc_id = -1;
+
+  uint32_t agent_id = 0u;
+  CHECK(frs_world_add_agent(world, &init_agent, &agent_id) == FRS_OK, "add agent");
+
+  frs_npc_spec_t chicken;
+  chicken.npc_type_id = 2692u;
+  chicken.combat_level = 1;
+  chicken.max_hp = 3;
+  chicken.def_level = 1;
+  chicken.def_bonus = -42;
+  chicken.respawn_ticks = 4;
+  chicken.death_ticks = 2;
+
+  frs_coord_t npc_spawn = {6, 5, 0};
+  uint32_t npc_id = 0u;
+  CHECK(frs_world_add_npc(world, &chicken, npc_spawn, 0, 0, 0, 0, 0, &npc_id) == FRS_OK, "add npc");
+  CHECK(frs_world_agent_attack_npc(world, agent_id, npc_id) == FRS_OK, "issue attack");
+
+  int saw_xp = 0;
+  uint64_t xp_tick = 0u;
+  int saw_hitsplat_after_xp = 0;
+  int saw_death = 0;
+  int saw_respawn = 0;
+
+  for (int step = 1; step <= 40; ++step) {
+    CHECK(frs_world_step_tick(world) == FRS_OK, "step tick");
+    frs_tick_state_t st;
+    CHECK(frs_world_get_tick_state(world, &st) == FRS_OK, "get tick state");
+    CHECK(st.tick == (uint64_t)step, "monotonic tick counter");
+    CHECK(st.sim_time_ms == (uint64_t)step * FRS_TICK_MS, "exact 600 ms tick clock");
+    CHECK(st.mock_mode == 1, "world remains in mock_mode=1");
+
+    uint32_t n_ev = frs_world_event_count(world);
+    for (uint32_t i = 0u; i < n_ev; ++i) {
+      frs_tick_event_t ev;
+      CHECK(frs_world_get_event(world, i, &ev) == FRS_OK, "get event");
+      if (ev.type == FRS_EVT_XP_DROP && !saw_xp) {
+        saw_xp = 1;
+        xp_tick = ev.tick;
+        CHECK(ev.xp_primary > 0.0 && ev.xp_hitpoints > 0.0, "positive XP drop");
+      } else if (ev.type == FRS_EVT_HITSPLAT && saw_xp && !saw_hitsplat_after_xp && ev.value_a > 0) {
+        CHECK(ev.tick == xp_tick + 1u, "XP-before-hitsplat: hitsplat arrives on tick T+1");
+        saw_hitsplat_after_xp = 1;
+      } else if (ev.type == FRS_EVT_NPC_DEATH) {
+        saw_death = 1;
+      } else if (ev.type == FRS_EVT_NPC_RESPAWN) {
+        saw_respawn = 1;
+      }
+    }
+    if (saw_xp && saw_hitsplat_after_xp && saw_death && saw_respawn) {
+      break;
+    }
+  }
+
+  CHECK(saw_xp == 1, "observed XP drop event");
+  CHECK(saw_hitsplat_after_xp == 1, "observed hitsplat on tick T+1 after XP drop on tick T");
+  CHECK(saw_death == 1, "observed NPC death event");
+  CHECK(saw_respawn == 1, "observed NPC respawn event");
+
+  frs_npc_state_t npc_out;
+  CHECK(frs_world_get_npc(world, npc_id, &npc_out) == FRS_OK, "get respawned npc");
+  CHECK(npc_out.alive == 1 && npc_out.hp == chicken.max_hp, "respawned npc restored to full HP");
+
+  frs_agent_state_t agent_out;
+  CHECK(frs_world_get_agent(world, agent_id, &agent_out) == FRS_OK, "get agent state");
+  CHECK(agent_out.kills >= 1u && agent_out.xp_attack > 0.0 && agent_out.xp_hitpoints > 0.0,
+        "agent recorded kill and XP");
+
+  frs_world_destroy(world);
+}
+
+int main(void) {
+  test_defaults_and_hashes();
+  test_ge_tax();
+  test_collision_map();
+  test_varstore();
+  test_world_combat_and_respawn();
+  printf("[PASS] test_c11_abi: %d runtime checks + all compile-time _Static_asserts verified\n",
+         g_checks_run);
+  return 0;
+}
