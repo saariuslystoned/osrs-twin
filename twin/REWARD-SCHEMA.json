@@ -1,0 +1,112 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://freerunescape.dev/schemas/freerunescape-twin-reward-v1.json",
+  "title": "FreeRuneScape Digital Twin Verdict & Reward Schema",
+  "description": "Deterministic offline verdict, pillar diagnostics, benchmark metrics, and scalar RL reward contract emitted by twin/freerunescape-twin across the C11/C++17 kernel, collision/tick simulator, JS5/CS2 decoders, Lua SDK mock, HAL UBO checker, and observer trace emitter.",
+  "type": "object",
+  "additionalProperties": true,
+  "required": [
+    "schema_version",
+    "domain",
+    "target",
+    "workload",
+    "mock_mode",
+    "pass",
+    "reward",
+    "fault_reason",
+    "eval_ms",
+    "checks"
+  ],
+  "properties": {
+    "schema_version": {
+      "type": "string",
+      "const": "freerunescape.twin.v1"
+    },
+    "domain": {
+      "type": "string",
+      "enum": [
+        "self-test",
+        "hal-check",
+        "bench",
+        "emit-trace",
+        "collision",
+        "combat",
+        "decoders",
+        "lua-sdk",
+        "observer"
+      ]
+    },
+    "target": {
+      "type": "string",
+      "enum": [
+        "host-mock",
+        "c11-kernel",
+        "python-fallback",
+        "osrs-twin-v01"
+      ]
+    },
+    "workload": {
+      "type": "string",
+      "minLength": 1
+    },
+    "mock_mode": {
+      "type": "boolean",
+      "description": "True when executed in strictly offline mock_mode=1 (zero live server or network I/O)."
+    },
+    "pass": {
+      "type": "boolean"
+    },
+    "reward": {
+      "type": "number",
+      "minimum": -1.0,
+      "maximum": 1.0,
+      "description": "Deterministic scalar reward in [-1.0, 1.0]. Failed hard gates yield negative reward in [-1.0, -0.1]; passing checks yield reward in (0.0, 1.0]."
+    },
+    "eval_ms": {
+      "type": "number",
+      "minimum": 0.0
+    },
+    "fault_reason": {
+      "type": ["string", "null"],
+      "description": "Null on pass; concise machine-readable fault code and reason on failure."
+    },
+    "checks": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "pillars": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["pass"],
+        "properties": {
+          "pass": { "type": "boolean" },
+          "eval_ms": { "type": "number", "minimum": 0.0 },
+          "detail": { "type": "object", "additionalProperties": true },
+          "error": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "metrics": {
+      "type": "object",
+      "additionalProperties": true
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["code", "severity", "message"],
+        "properties": {
+          "code": { "type": "string" },
+          "severity": { "type": "string", "enum": ["error", "warning", "info"] },
+          "field": { "type": ["string", "null"] },
+          "message": { "type": "string" }
+        }
+      }
+    },
+    "reward_breakdown": {
+      "type": "object",
+      "additionalProperties": { "type": "number" }
+    }
+  }
+}

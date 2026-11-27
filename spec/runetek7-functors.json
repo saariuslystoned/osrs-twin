@@ -1,0 +1,1174 @@
+{
+  "metadata": {
+    "binary": "osclient",
+    "arch": "x86_64",
+    "format": "Mach-O",
+    "uuid": "7215D2F8-C98E-3A9E-AA17-1244C2FDD823",
+    "enqueue_gateway_va": "0x100f7e5f0",
+    "render_loop_va": "0x100fa0f20",
+    "thread_spawn_va": "0x100f7d960",
+    "queue_vtable_va": "0x1011df198",
+    "c0_vec_grow_va": "0x100fa1a20",
+    "total_sites": 183,
+    "resolved_triple_sites": 182,
+    "forwarded_indirect_sites": [
+      {
+        "call_site": "0x100f818be",
+        "caller_fn": "0x100f80c50",
+        "note": "Forwards a pre-constructed 0xC0 functor pointer without local LEA triple setup."
+      }
+    ],
+    "unique_callers": 90,
+    "total_distinct_functors": 53,
+    "category_summary": {
+      "Buffer/Texture Upload": {
+        "functor_count": 8,
+        "site_count": 8
+      },
+      "Context/Sync": {
+        "functor_count": 6,
+        "site_count": 6
+      },
+      "Draw/UI 2D": {
+        "functor_count": 3,
+        "site_count": 3
+      },
+      "FBO/RenderTarget": {
+        "functor_count": 10,
+        "site_count": 35
+      },
+      "Query/Profiling": {
+        "functor_count": 6,
+        "site_count": 7
+      },
+      "Resource Teardown": {
+        "functor_count": 5,
+        "site_count": 9
+      },
+      "Shader/Uniform": {
+        "functor_count": 14,
+        "site_count": 113
+      },
+      "State/Pipeline": {
+        "functor_count": 1,
+        "site_count": 1
+      }
+    }
+  },
+  "functor_abi": {
+    "size_bytes": 192,
+    "size_hex": "0xc0",
+    "alignment": 16,
+    "fields": [
+      {
+        "name": "invoke",
+        "offset": "0x00",
+        "size": 8,
+        "type": "void (*)(void *payload, ImmediateRenderContext *ctx)",
+        "note": "Null indicates empty/moved-from functor"
+      },
+      {
+        "name": "padding",
+        "offset": "0x08",
+        "size": 8,
+        "type": "uint64_t",
+        "note": "Aligns inline payload to 16-byte SIMD boundary"
+      },
+      {
+        "name": "payload",
+        "offset": "0x10",
+        "size": 160,
+        "type": "uint8_t[160]",
+        "note": "Inline small-buffer lambda capture storage (0x10..0xAF)"
+      },
+      {
+        "name": "move_construct",
+        "offset": "0xB0",
+        "size": 8,
+        "type": "void (*)(void *src_payload, void *dst_payload)",
+        "note": "Invoked during 0xC0-stride vector reallocation and secondary-queue splicing"
+      },
+      {
+        "name": "destroy",
+        "offset": "0xB8",
+        "size": 8,
+        "type": "void (*)(void *payload)",
+        "note": "Invoked after frame replay or old-buffer deallocation when invoke != NULL"
+      }
+    ]
+  },
+  "inline_emplaced_functors_bypassing_gateway": [
+    {
+      "name": "ClearRenderTarget_FrameQueue",
+      "enqueued_by": "0x100f80010",
+      "invoke_va": "0x100fa2d60",
+      "move_va": "0x100fa2cc0",
+      "destroy_va": "0x100fa2e10",
+      "target_queue": "active_frame [frame+0x50, frame+0x58)",
+      "hal_operation": "Inline-emplaced deferred glClear (color MRT array up to 4 inline vec4s, depth float, stencil uint32, clear bitmask 0x4000/0x100/0x400).",
+      "metal_equivalent": "MTLRenderPassDescriptor loadAction = MTLLoadActionClear with clearColor / clearDepth / clearStencil."
+    },
+    {
+      "name": "ClearRenderTarget_SecondaryQueue",
+      "enqueued_by": "0x100f80010",
+      "invoke_va": "0x100fa2ec0",
+      "move_va": "0x100fa2e20",
+      "destroy_va": "0x100fa2f70",
+      "target_queue": "secondary_mutex_queue [ctx+0xf60, ctx+0xf68)",
+      "hal_operation": "Inline-emplaced deferred glClear when no active frame packet is open (locked under ctx+0xf78 mutex, later spliced into next frame).",
+      "metal_equivalent": "Deferred MTLRenderPassDescriptor clear recorded into off-frame command queue."
+    }
+  ],
+  "hal_c0_vector_helpers": [
+    {
+      "va": "0x100fa1a20",
+      "size": "0x1f0",
+      "role": "DeferredFunctorVector::GrowAndPush",
+      "stride_bytes": 192,
+      "description": "Doubles 0xC0-stride functor vector capacity (16-byte aligned alloc), move-constructs existing payloads via +0xB0, emplaces new functor, destroys old elements via +0xB8, frees old buffer."
+    },
+    {
+      "va": "0x100f7e360",
+      "size": "0x290",
+      "role": "FramePacket::AllocateScratch",
+      "stride_bytes": 24,
+      "description": "Allocates per-frame transient CPU staging memory from frame linear allocator (vtable+0x10) with heap fallback; tracks {size, ptr, is_heap} records in [frame+0x68, frame+0x70)."
+    },
+    {
+      "va": "0x100f7ebd0",
+      "size": "0x1160",
+      "role": "ImmediateRenderContext::BeginFrameAndDrainSecondaryQueue",
+      "stride_bytes": 192,
+      "description": "Acquires recycled frame packet (queue->vtable[5]), destroys prior frame's 0xC0 functors and 0xC0/0x6E0 descriptor pools, enqueues functors #51/#52/#53, splices secondary queue [ctx+0xf60, ctx+0xf68) into [frame+0x50, frame+0x58), and clears backbuffer via fn_100f80010."
+    },
+    {
+      "va": "0x100f80010",
+      "size": "0xc40",
+      "role": "ImmediateRenderContext::ClearRenderTarget",
+      "stride_bytes": 192,
+      "description": "Thread-aware clear: directly emplaces 0xC0 ClearRenderTarget functor into active frame or secondary queue off render thread; executes glBindFramebuffer/glClearDepth(f)/glClearStencil/glClear on render thread."
+    },
+    {
+      "va": "0x100fa4530",
+      "size": "0x1c0",
+      "role": "RetainedResourceVector::GrowAndPush",
+      "stride_bytes": 24,
+      "description": "Grows 0x18-byte stride vector of {shared_ptr<Resource>, uint32_t} retained by frames (frame+0x108 / ctx+0xfb8) to guarantee resource lifetime until GPU replay completes."
+    }
+  ],
+  "functors": [
+    {
+      "id": 1,
+      "invoke_va": "0x100f6af40",
+      "invoke_size": "0x190",
+      "move_va": "0x100f6af30",
+      "destroy_va": "0x100f6b0d0",
+      "site_count": 69,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform1f"
+      ],
+      "hal_operation": "Deferred glUniform1f update (scalar float) with tombstone validity check, async shader-ready wait, and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: float value; +0x0C: GLint location",
+      "metal_equivalent": "Update inline uniform/constant buffer slot (float) in MTLRenderCommandEncoder setVertexBytes/setFragmentBytes or ring UBO.",
+      "sample_callers": [
+        "0x1009564a0",
+        "0x10095a280",
+        "0x10096f540",
+        "0x100be84a0",
+        "0x100c26610",
+        "0x100c40880"
+      ]
+    },
+    {
+      "id": 2,
+      "invoke_va": "0x100f6a640",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f6a620",
+      "destroy_va": "0x100f6a7e0",
+      "site_count": 18,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform3fv"
+      ],
+      "hal_operation": "Deferred glUniform3fv update (single vec3, count=1) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x0C..+0x17: float[3] inline vec3",
+      "metal_equivalent": "Write 12B/16B float3 uniform into Metal constant ring buffer.",
+      "sample_callers": [
+        "0x100cd93a0",
+        "0x100cefe00",
+        "0x100cf7d70",
+        "0x100cfbb40",
+        "0x100cff920",
+        "0x100d2eb10"
+      ]
+    },
+    {
+      "id": 3,
+      "invoke_va": "0x100f66ed0",
+      "invoke_size": "0xe0",
+      "move_va": "0x100f66ec0",
+      "destroy_va": "0x100f66fb0",
+      "site_count": 12,
+      "category": "FBO/RenderTarget",
+      "gl_calls": [
+        "glBindFramebuffer",
+        "glFramebufferTexture2D"
+      ],
+      "hal_operation": "Deferred cubemap-face color attachment rebind on an existing FBO (binds GL_TEXTURE_CUBE_MAP_POSITIVE_X..NEGATIVE_Z target to color slot).",
+      "payload_layout": "payload+0x00: RenderTarget*; +0x08: uint32_t color_slot; +0x0C: uint16_t gl_cube_face_target",
+      "metal_equivalent": "Configure MTLRenderPassDescriptor colorAttachments[slot].slice = cubeFace for next render pass.",
+      "sample_callers": [
+        "0x100cea4f0",
+        "0x100ceb1a0"
+      ]
+    },
+    {
+      "id": 4,
+      "invoke_va": "0x100f67430",
+      "invoke_size": "0x230",
+      "move_va": "0x100f67420",
+      "destroy_va": "0x100f67660",
+      "site_count": 11,
+      "category": "FBO/RenderTarget",
+      "gl_calls": [
+        "glBindFramebuffer",
+        "glFramebufferRenderbuffer",
+        "glFramebufferTexture2D",
+        "glCheckFramebufferStatus"
+      ],
+      "hal_operation": "Deferred FBO depth (and stencil if format==0x0B D24S8) attachment bind with tombstone check and completeness check.",
+      "payload_layout": "payload+0x00: RenderTarget*; +0x08: TextureOrRBO* depth_surface",
+      "metal_equivalent": "Configure MTLRenderPassDescriptor depthAttachment (+ stencilAttachment for Depth24Stencil8/Depth32FloatStencil8).",
+      "sample_callers": [
+        "0x100950270",
+        "0x100c0b9c0",
+        "0x100c0ddd0",
+        "0x100d13680",
+        "0x100d15fe0",
+        "0x100d16260"
+      ]
+    },
+    {
+      "id": 5,
+      "invoke_va": "0x100f6ad80",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f6ad60",
+      "destroy_va": "0x100f6af20",
+      "site_count": 8,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform2f"
+      ],
+      "hal_operation": "Deferred glUniform2f update (two scalar floats) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: float y (or v1); +0x0C: GLint location; +0x10: float x (or v0)",
+      "metal_equivalent": "Write float2 uniform into Metal constant ring buffer.",
+      "sample_callers": [
+        "0x10097b5c0",
+        "0x10097d2a0",
+        "0x100c00c40",
+        "0x100ce8230",
+        "0x100d2bb30"
+      ]
+    },
+    {
+      "id": 6,
+      "invoke_va": "0x100f6b470",
+      "invoke_size": "0x190",
+      "move_va": "0x100f6b460",
+      "destroy_va": "0x100f6b600",
+      "site_count": 8,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform1i"
+      ],
+      "hal_operation": "Deferred glUniform1i update (scalar int / sampler index) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x0C: GLint value",
+      "metal_equivalent": "Write int32 uniform or bind texture slot in Metal argument table / constant buffer.",
+      "sample_callers": [
+        "0x100ccff20",
+        "0x100cd7570",
+        "0x100ce8fe0",
+        "0x100cebb80",
+        "0x100d33300",
+        "0x100f37270"
+      ]
+    },
+    {
+      "id": 7,
+      "invoke_va": "0x100f67680",
+      "invoke_size": "0x450",
+      "move_va": "0x100f67670",
+      "destroy_va": "0x100f67ad0",
+      "site_count": 4,
+      "category": "FBO/RenderTarget",
+      "gl_calls": [
+        "glBindFramebuffer",
+        "glFramebufferTexture2D",
+        "glFramebufferTexture3D"
+      ],
+      "hal_operation": "Deferred detach of all color attachments (2D/3D/Cube/Array/MS) and depth/stencil attachments from FBO, releasing owned refs.",
+      "payload_layout": "payload+0x00: RenderTarget*",
+      "metal_equivalent": "Clear MTLRenderPassDescriptor attachment references and release strong texture refs.",
+      "sample_callers": [
+        "0x100c0ddd0",
+        "0x100d1dc70"
+      ]
+    },
+    {
+      "id": 8,
+      "invoke_va": "0x100f45190",
+      "invoke_size": "0x130",
+      "move_va": "0x100f45180",
+      "destroy_va": "0x100f454b0",
+      "site_count": 3,
+      "category": "Resource Teardown",
+      "gl_calls": [],
+      "hal_operation": "Deferred VAO cache purge: iterates locked VAO-cache RB-tree on resource manager and invokes vtable teardown on every cached VAO entry.",
+      "payload_layout": "payload+0x00: BufferOrVAOCacheManager*",
+      "metal_equivalent": "No-op / clear cached MTLVertexDescriptor pipeline lookup table (Metal has no mutable VAO objects).",
+      "sample_callers": [
+        "0x100f7d210",
+        "0x100fa0f20",
+        "0x100fa3c30"
+      ]
+    },
+    {
+      "id": 9,
+      "invoke_va": "0x100f66fe0",
+      "invoke_size": "0xc0",
+      "move_va": "0x100f66fc0",
+      "destroy_va": "0x100f670a0",
+      "site_count": 2,
+      "category": "FBO/RenderTarget",
+      "gl_calls": [
+        "glBindFramebuffer",
+        "glFramebufferTexture2D",
+        "glFramebufferTexture3D",
+        "glFramebufferTextureLayer",
+        "glFramebufferRenderbuffer"
+      ],
+      "hal_operation": "Deferred rebind of a single FBO color attachment at a specific mip level and/or array/3D slice.",
+      "payload_layout": "payload+0x00: RenderTarget*; +0x08: uint32_t color_slot; +0x0C: uint32_t mip_level; +0x10: uint32_t layer_slice",
+      "metal_equivalent": "Set MTLRenderPassDescriptor colorAttachments[slot].level = mip, .slice/.depthPlane = layer.",
+      "sample_callers": [
+        "0x100c02750"
+      ]
+    },
+    {
+      "id": 10,
+      "invoke_va": "0x100f46510",
+      "invoke_size": "0x100",
+      "move_va": "0x100f46500",
+      "destroy_va": "0x100f46610",
+      "site_count": 2,
+      "category": "Query/Profiling",
+      "gl_calls": [],
+      "hal_operation": "Deferred GPU timer/occlusion query teardown relay: detaches query object and schedules secondary cleanup functor (0x100f46450) via fn_100f7dc70.",
+      "payload_layout": "payload+0x00: GpuQueryObject*",
+      "metal_equivalent": "Release MTLCounterSampleBuffer / visibility result buffer slice on command buffer completion.",
+      "sample_callers": [
+        "0x100d15fe0",
+        "0x100d16260"
+      ]
+    },
+    {
+      "id": 11,
+      "invoke_va": "0x100f45860",
+      "invoke_size": "0xc0",
+      "move_va": "0x100f45850",
+      "destroy_va": "0x100f45920",
+      "site_count": 2,
+      "category": "Resource Teardown",
+      "gl_calls": [
+        "glIsTexture",
+        "glDeleteTextures",
+        "glActiveTexture",
+        "glBindTexture"
+      ],
+      "hal_operation": "Deferred OpenGL texture deletion (glDeleteTextures) plus invalidation of any cached texture unit binding referencing the deleted handle.",
+      "payload_layout": "payload+0x00: GLuint texture_id",
+      "metal_equivalent": "Release id<MTLTexture> ARC/strong reference after GPU command buffer completion handler.",
+      "sample_callers": [
+        "0x100f3dd10",
+        "0x100f3e760"
+      ]
+    },
+    {
+      "id": 12,
+      "invoke_va": "0x100f45800",
+      "invoke_size": "0x40",
+      "move_va": "0x100f457f0",
+      "destroy_va": "0x100f45840",
+      "site_count": 2,
+      "category": "Resource Teardown",
+      "gl_calls": [
+        "glIsRenderbuffer",
+        "glDeleteRenderbuffers"
+      ],
+      "hal_operation": "Deferred OpenGL renderbuffer deletion (glIsRenderbuffer + glDeleteRenderbuffers).",
+      "payload_layout": "payload+0x00: GLuint renderbuffer_id",
+      "metal_equivalent": "Release memoryless/private id<MTLTexture> backing the renderbuffer.",
+      "sample_callers": [
+        "0x100f3e580",
+        "0x100f3f1e0"
+      ]
+    },
+    {
+      "id": 13,
+      "invoke_va": "0x10097b5c0",
+      "invoke_size": "0x1cb0",
+      "move_va": "0x10097b5a0",
+      "destroy_va": "0x10097d270",
+      "site_count": 1,
+      "category": "Draw/UI 2D",
+      "gl_calls": [],
+      "hal_operation": "Deferred 2D/UI composite pass executor (size 0x1CB0): resolves uInvViewportSize / uOriginShift uniforms, binds UI state/textures, and issues 4 HAL draw calls (fn_100f81ed0 + fn_100f88320).",
+      "payload_layout": "payload+0x00: UI2DRenderer* (captured scene/UI draw-state snapshot)",
+      "metal_equivalent": "Encode 2D UI render pass in MTLRenderCommandEncoder with vertex/fragment buffers and drawPrimitives.",
+      "sample_callers": [
+        "0x100950270"
+      ]
+    },
+    {
+      "id": 14,
+      "invoke_va": "0x10097d2a0",
+      "invoke_size": "0xb70",
+      "move_va": "0x10097d280",
+      "destroy_va": "0x10097de10",
+      "site_count": 1,
+      "category": "Draw/UI 2D",
+      "gl_calls": [],
+      "hal_operation": "Deferred 2D/UI atlas/sprite quad draw (size 0xB70): binds uUITextureSize, uInvUITextureSize, uInvViewportSize, updates vertex state, and dispatches draw call.",
+      "payload_layout": "payload+0x00: UI2DRenderer* (captured UI sprite batch)",
+      "metal_equivalent": "Encode UI sprite/quad draw call with Metal constant buffer + texture atlas.",
+      "sample_callers": [
+        "0x100950270"
+      ]
+    },
+    {
+      "id": 15,
+      "invoke_va": "0x10097de50",
+      "invoke_size": "0x22e0",
+      "move_va": "0x10097de20",
+      "destroy_va": "0x100980130",
+      "site_count": 1,
+      "category": "Buffer/Texture Upload",
+      "gl_calls": [
+        "glBindBuffer",
+        "glGetIntegerv"
+      ],
+      "hal_operation": "Deferred 2D/UI PBO/VBO streaming upload (size 0x22E0): allocates/maps GL_PIXEL_UNPACK_BUFFER (0x88EC) & GL_ARRAY_BUFFER (0x8892) ring buffers, updates dirty 32x32 UI tile bitmask, uploads texture/vertex data.",
+      "payload_layout": "payload+0x00: UI2DTextureStream*; +0x18: dirty tile/update descriptor",
+      "metal_equivalent": "Write directly into MTLResourceStorageModeShared ring MTLBuffer + blit into private MTLTexture via MTLBlitCommandEncoder.",
+      "sample_callers": [
+        "0x100952c20"
+      ]
+    },
+    {
+      "id": 16,
+      "invoke_va": "0x1009804b0",
+      "invoke_size": "0xd0",
+      "move_va": "0x100980170",
+      "destroy_va": "0x100980580",
+      "site_count": 1,
+      "category": "Buffer/Texture Upload",
+      "gl_calls": [],
+      "hal_operation": "Deferred UI texture atlas tile upload loop: traverses RB-tree of dirty 128x128 UI atlas pages and uploads each via Texture2D SubImage helper (fn_100f3fc60).",
+      "payload_layout": "payload+0x00: UI2DRenderer*; +0x08..: RB-tree header/root of dirty 128x128 atlas pages",
+      "metal_equivalent": "Encode MTLTexture replaceRegion or MTLBlitCommandEncoder copyFromBuffer for each dirty 128x128 tile.",
+      "sample_callers": [
+        "0x100952d80"
+      ]
+    },
+    {
+      "id": 17,
+      "invoke_va": "0x1009808e0",
+      "invoke_size": "0x60",
+      "move_va": "0x1009808b0",
+      "destroy_va": "0x100980940",
+      "site_count": 1,
+      "category": "Draw/UI 2D",
+      "gl_calls": [],
+      "hal_operation": "Deferred UI vertex stream builder & VBO ring flush: flips double-buffered UI draw lists, harvests retired entries, maps/allocates 2 MiB GL_ARRAY_BUFFER (0x8892) chunks, and packs UI quad/triangle geometry.",
+      "payload_layout": "payload+0x00: UI2DBatchSystem*; +0x08: bool rebuild_flag; +0x0C..+0x37: viewport/scissor/batch metadata",
+      "metal_equivalent": "Pack UI vertices into shared triple-buffered 2 MiB MTLBuffer on UMA (zero map/unmap overhead).",
+      "sample_callers": [
+        "0x100952f30"
+      ]
+    },
+    {
+      "id": 18,
+      "invoke_va": "0x100980f60",
+      "invoke_size": "0x80",
+      "move_va": "0x100980f40",
+      "destroy_va": "0x100980fe0",
+      "site_count": 1,
+      "category": "Context/Sync",
+      "gl_calls": [],
+      "hal_operation": "Deferred UI/render-thread spinlock handoff: acquires atomic spinlock (*payload[4], backing off with usleep(10ms) every 100k spins) and publishes synced frame/state pointers across UI and render state.",
+      "payload_layout": "payload+0x00: target_obj*; +0x08: ui_state*; +0x10: render_state*; +0x18: frame_ptr; +0x20: atomic_int* spinlock; +0x28: uint8_t flag",
+      "metal_equivalent": "Replace spinlock with MTLSharedEvent / lock-free triple-buffered frame-state ring.",
+      "sample_callers": [
+        "0x100957d60"
+      ]
+    },
+    {
+      "id": 19,
+      "invoke_va": "0x100981590",
+      "invoke_size": "0x20",
+      "move_va": "0x100981580",
+      "destroy_va": "0x1009815b0",
+      "site_count": 1,
+      "category": "State/Pipeline",
+      "gl_calls": [],
+      "hal_operation": "Deferred UI depth/stencil state preset toggle: switches cached depth-compare/stencil-op descriptors (0x0201 GL_LESS / 0x0203 GL_LEQUAL / 0x0207 GL_ALWAYS, 0x1E00 GL_KEEP / 0x1E01 GL_REPLACE) on UI renderer.",
+      "payload_layout": "payload+0x00: UI2DRenderer*; +0x08: bool enable_depth_stencil_mode",
+      "metal_equivalent": "Select pre-compiled id<MTLDepthStencilState> variant on MTLRenderCommandEncoder.",
+      "sample_callers": [
+        "0x100b7bd90"
+      ]
+    },
+    {
+      "id": 20,
+      "invoke_va": "0x100980690",
+      "invoke_size": "0x40",
+      "move_va": "0x1009805a0",
+      "destroy_va": "0x1009806d0",
+      "site_count": 1,
+      "category": "Buffer/Texture Upload",
+      "gl_calls": [],
+      "hal_operation": "Deferred full-surface UI texture upload: invokes Texture2D upload helper (fn_100f3fc60) over full width x height of UI canvas texture.",
+      "payload_layout": "payload+0x00: UI2DRenderer*; +0x18: const void* pixel_data",
+      "metal_equivalent": "MTLBlitCommandEncoder copyFromBuffer -> MTLTexture (or replaceRegion on shared texture).",
+      "sample_callers": [
+        "0x100b7c260"
+      ]
+    },
+    {
+      "id": 21,
+      "invoke_va": "0x100981000",
+      "invoke_size": "0x20",
+      "move_va": "0x100980ff0",
+      "destroy_va": "0x100981020",
+      "site_count": 1,
+      "category": "Context/Sync",
+      "gl_calls": [],
+      "hal_operation": "Deferred atomic lock/fence release: atomically clears flag at *(payload[0] + 0xF07320) = 0 to signal render-thread consumption complete.",
+      "payload_layout": "payload+0x00: UI2DRenderer*",
+      "metal_equivalent": "Signal dispatch_semaphore_t or atomic release in MTLCommandBuffer addCompletedHandler.",
+      "sample_callers": [
+        "0x100b7c260"
+      ]
+    },
+    {
+      "id": 22,
+      "invoke_va": "0x100c1b3d0",
+      "invoke_size": "0x10",
+      "move_va": "0x100c1b3c0",
+      "destroy_va": "0x100c1b3e0",
+      "site_count": 1,
+      "category": "Context/Sync",
+      "gl_calls": [
+        "glFlush"
+      ],
+      "hal_operation": "Deferred explicit glFlush() command barrier.",
+      "payload_layout": "payload: empty (void)",
+      "metal_equivalent": "MTLCommandBuffer commit (or no-op if intra-frame).",
+      "sample_callers": [
+        "0x100c02750"
+      ]
+    },
+    {
+      "id": 23,
+      "invoke_va": "0x100f45940",
+      "invoke_size": "0x1f0",
+      "move_va": "0x100f45930",
+      "destroy_va": "0x100f45b30",
+      "site_count": 1,
+      "category": "Buffer/Texture Upload",
+      "gl_calls": [
+        "glActiveTexture",
+        "glBindTexture",
+        "glGenerateMipmap"
+      ],
+      "hal_operation": "Deferred texture mipmap chain generation: tombstone-checks texture, binds to TU0 (GL_TEXTURE0), calls glGenerateMipmap(target), restores TU0 state.",
+      "payload_layout": "payload+0x00: Texture_OGL*",
+      "metal_equivalent": "MTLBlitCommandEncoder generateMipmapsForTexture:.",
+      "sample_callers": [
+        "0x100ceb1a0"
+      ]
+    },
+    {
+      "id": 24,
+      "invoke_va": "0x100f454d0",
+      "invoke_size": "0x310",
+      "move_va": "0x100f454c0",
+      "destroy_va": "0x100f457e0",
+      "site_count": 1,
+      "category": "Resource Teardown",
+      "gl_calls": [],
+      "hal_operation": "Deferred VAO & buffer deletion batch drain: flushes pending-delete buffer/VAO lists ([mgr+0xF81A0..0xF8208]) under mutex, pruning stale VAO cache entries referencing deleted buffers.",
+      "payload_layout": "payload+0x00: BufferVAOCacheManager*",
+      "metal_equivalent": "No-op for VAO pruning; release pending id<MTLBuffer> refs via frame completion pool.",
+      "sample_callers": [
+        "0x100f3cd80"
+      ]
+    },
+    {
+      "id": 25,
+      "invoke_va": "0x100f45c50",
+      "invoke_size": "0x150",
+      "move_va": "0x100f45b40",
+      "destroy_va": "0x100f45da0",
+      "site_count": 1,
+      "category": "Buffer/Texture Upload",
+      "gl_calls": [],
+      "hal_operation": "Deferred 2D/3D/Cube texture sub-region upload: tombstone-checks texture, then invokes Texture_OGL::UploadSubImage (fn_100f3f5d0) with level, x/y/z, w/h/d, format, and pixel pointer.",
+      "payload_layout": "payload+0x00: Texture_OGL*; +0x08..+0x27: 8 x int32 (level,x,y,z,w,h,d,face/fmt); +0x30: const void* pixels",
+      "metal_equivalent": "MTLBlitCommandEncoder copyFromBuffer:sourceOffset:sourceBytesPerRow:sourceBytesPerImage:sourceSize:toTexture:destinationSlice:destinationLevel:destinationOrigin:.",
+      "sample_callers": [
+        "0x100f3fc60"
+      ]
+    },
+    {
+      "id": 26,
+      "invoke_va": "0x100f46350",
+      "invoke_size": "0x80",
+      "move_va": "0x100f46340",
+      "destroy_va": "0x100f463d0",
+      "site_count": 1,
+      "category": "Query/Profiling",
+      "gl_calls": [
+        "glBeginQuery",
+        "glQueryCounter"
+      ],
+      "hal_operation": "Deferred GPU query begin / timestamp capture: advances ring cursor under query mutex; emits glQueryCounter(GL_TIMESTAMP=0x8E28) for timestamps or glBeginQuery for occlusion/elapsed queries.",
+      "payload_layout": "payload+0x00: GpuQueryObject*",
+      "metal_equivalent": "MTLCommandEncoder sampleCountersInBuffer:atSampleIndex: or setVisibilityResultMode:offset:.",
+      "sample_callers": [
+        "0x100f401b0"
+      ]
+    },
+    {
+      "id": 27,
+      "invoke_va": "0x100f463f0",
+      "invoke_size": "0x40",
+      "move_va": "0x100f463e0",
+      "destroy_va": "0x100f46430",
+      "site_count": 1,
+      "category": "Query/Profiling",
+      "gl_calls": [
+        "glEndQuery"
+      ],
+      "hal_operation": "Deferred GPU query end: emits glEndQuery(target) for non-timestamp queries, marks pending-result flag, and unlocks query mutex.",
+      "payload_layout": "payload+0x00: GpuQueryObject*",
+      "metal_equivalent": "End visibility result range or record end counter sample in MTLCounterSampleBuffer.",
+      "sample_callers": [
+        "0x100f402d0"
+      ]
+    },
+    {
+      "id": 28,
+      "invoke_va": "0x100f46320",
+      "invoke_size": "0x10",
+      "move_va": "0x100f46310",
+      "destroy_va": "0x100f46330",
+      "site_count": 1,
+      "category": "Query/Profiling",
+      "gl_calls": [
+        "glDeleteQueries"
+      ],
+      "hal_operation": "Deferred GPU query object deletion: locks query mutex, calls glDeleteQueries(count, ids) on render thread, zeroes ID array, marks state=4 (deleted).",
+      "payload_layout": "payload+0x00: GpuQueryObject*",
+      "metal_equivalent": "Release MTLCounterSampleBuffer / visibility result buffer allocation.",
+      "sample_callers": [
+        "0x100f419b0"
+      ]
+    },
+    {
+      "id": 29,
+      "invoke_va": "0x100f46280",
+      "invoke_size": "0x80",
+      "move_va": "0x100f46260",
+      "destroy_va": "0x100f46300",
+      "site_count": 1,
+      "category": "Query/Profiling",
+      "gl_calls": [
+        "glGenQueries"
+      ],
+      "hal_operation": "Deferred GPU query object allocation: locks query mutex, calls glGenQueries(count, ids), updates query state.",
+      "payload_layout": "payload+0x00: GpuQueryObject*; +0x08: uint64_t initial_state",
+      "metal_equivalent": "Allocate slot range in MTLCounterSampleBuffer / MTLBuffer visibility heap.",
+      "sample_callers": [
+        "0x100f41b50"
+      ]
+    },
+    {
+      "id": 30,
+      "invoke_va": "0x100f66bd0",
+      "invoke_size": "0x10",
+      "move_va": "0x100f66bc0",
+      "destroy_va": "0x100f66be0",
+      "site_count": 1,
+      "category": "FBO/RenderTarget",
+      "gl_calls": [
+        "glGenFramebuffers",
+        "glBindFramebuffer",
+        "glFramebufferTexture2D",
+        "glFramebufferRenderbuffer",
+        "glDrawBuffers",
+        "glDrawBuffer",
+        "glReadBuffer",
+        "glCheckFramebufferStatus"
+      ],
+      "hal_operation": "Deferred FBO creation (initial RT creation site 0x100f47060): tail-calls RenderTarget_OGL::CreateFramebuffer (glGenFramebuffers, attaches color MRTs + depth/stencil, configures glDrawBuffers, asserts GL_FRAMEBUFFER_COMPLETE=0x8CD5).",
+      "payload_layout": "payload+0x00: RenderTarget_OGL*",
+      "metal_equivalent": "Validate and construct immutable MTLRenderPassDescriptor template from attachment textures.",
+      "sample_callers": [
+        "0x100f47060"
+      ]
+    },
+    {
+      "id": 31,
+      "invoke_va": "0x100f66670",
+      "invoke_size": "0x20",
+      "move_va": "0x100f66660",
+      "destroy_va": "0x100f66690",
+      "site_count": 1,
+      "category": "Resource Teardown",
+      "gl_calls": [],
+      "hal_operation": "Deferred UBO cache TTL sweep: marks active UBO entry TTL=6, decrements TTL counters across UBO hash cache (*(ctx+0x9420)), and evicts/destroys expired UBO buffers.",
+      "payload_layout": "payload+0x00: UboPoolManager*",
+      "metal_equivalent": "Advance ring-buffer frame epoch and recycle unused MTLBuffer sub-allocations.",
+      "sample_callers": [
+        "0x100f50020"
+      ]
+    },
+    {
+      "id": 32,
+      "invoke_va": "0x100f666b0",
+      "invoke_size": "0x10",
+      "move_va": "0x100f666a0",
+      "destroy_va": "0x100f666c0",
+      "site_count": 1,
+      "category": "FBO/RenderTarget",
+      "gl_calls": [
+        "glIsFramebuffer",
+        "glDeleteFramebuffers"
+      ],
+      "hal_operation": "Deferred FBO deletion: if currently bound, rebinds backbuffer FBO, atomically clears FBO handle, calls glDeleteFramebuffers(1, &id), releases attachment refs.",
+      "payload_layout": "payload+0x00: RenderTarget_OGL*",
+      "metal_equivalent": "Release MTLRenderPassDescriptor / attachment strong references.",
+      "sample_callers": [
+        "0x100f50af0"
+      ]
+    },
+    {
+      "id": 33,
+      "invoke_va": "0x100f67140",
+      "invoke_size": "0x2d0",
+      "move_va": "0x100f670b0",
+      "destroy_va": "0x100f67410",
+      "site_count": 1,
+      "category": "FBO/RenderTarget",
+      "gl_calls": [
+        "glBindFramebuffer",
+        "glCheckFramebufferStatus"
+      ],
+      "hal_operation": "Deferred FBO color-attachment vector update: copies new color attachment pointer list into RenderTarget, tombstone-checks every texture, binds FBO, attaches each color target (via fn_100f59830) with mip/layer/face, and validates completeness.",
+      "payload_layout": "payload+0x00: RenderTarget_OGL*; +0x08: int mip; +0x0C: int layer; +0x10: uint16_t cube_face; +0x18..+0x28: vector<Texture*>",
+      "metal_equivalent": "Update MTLRenderPassDescriptor colorAttachments array for subsequent render passes.",
+      "sample_callers": [
+        "0x100f50d70"
+      ]
+    },
+    {
+      "id": 34,
+      "invoke_va": "0x100f669e0",
+      "invoke_size": "0x120",
+      "move_va": "0x100f669d0",
+      "destroy_va": "0x100f66b00",
+      "site_count": 1,
+      "category": "Buffer/Texture Upload",
+      "gl_calls": [
+        "glBindBuffer",
+        "glActiveTexture",
+        "glBindTexture",
+        "glGetTexImage",
+        "glGetProgramResourceIndex",
+        "glWaitSync",
+        "glIsSync",
+        "glDeleteSync",
+        "glFenceSync",
+        "glFlush"
+      ],
+      "hal_operation": "Deferred GPU->CPU texture readback: binds GL_PIXEL_PACK_BUFFER (0x88EB) + glGetTexImage, OR dispatches compute/shader SSBO ('uStorageBuffer', GL_SHADER_STORAGE_BLOCK=0x92E6) readback pass, then inserts GLsync fence (glFenceSync GL_SYNC_GPU_COMMANDS_COMPLETE=0x9117) + glFlush.",
+      "payload_layout": "payload+0x00: AsyncReadbackRequest*; +0x08: int32_t slot_index",
+      "metal_equivalent": "MTLBlitCommandEncoder copyFromTexture:toBuffer: (shared MTLBuffer) + MTLCommandBuffer addCompletedHandler / MTLSharedEvent.",
+      "sample_callers": [
+        "0x100f56aa0"
+      ]
+    },
+    {
+      "id": 35,
+      "invoke_va": "0x100f66b60",
+      "invoke_size": "0x10",
+      "move_va": "0x100f66b50",
+      "destroy_va": "0x100f66b70",
+      "site_count": 1,
+      "category": "FBO/RenderTarget",
+      "gl_calls": [
+        "glGenFramebuffers",
+        "glBindFramebuffer",
+        "glFramebufferTexture2D",
+        "glFramebufferRenderbuffer",
+        "glDrawBuffers",
+        "glDrawBuffer",
+        "glReadBuffer",
+        "glCheckFramebufferStatus"
+      ],
+      "hal_operation": "Deferred FBO recreation (RT rebuild site 0x100f59990): second C++ lambda thunk tail-calling RenderTarget_OGL::CreateFramebuffer.",
+      "payload_layout": "payload+0x00: RenderTarget_OGL*",
+      "metal_equivalent": "Rebuild MTLRenderPassDescriptor after resize / attachment change.",
+      "sample_callers": [
+        "0x100f59990"
+      ]
+    },
+    {
+      "id": 36,
+      "invoke_va": "0x100f66c70",
+      "invoke_size": "0x1e0",
+      "move_va": "0x100f66bf0",
+      "destroy_va": "0x100f66e50",
+      "site_count": 1,
+      "category": "FBO/RenderTarget",
+      "gl_calls": [
+        "glBindFramebuffer",
+        "glDrawBuffers"
+      ],
+      "hal_operation": "Deferred FBO MRT draw-buffer mask update: deduplicates attachment indices into GL_COLOR_ATTACHMENT0 (0x8CE0)+i array, calls glDrawBuffers, restores prior FBO binding, and updates RenderTarget's active draw-buffer vector.",
+      "payload_layout": "payload+0x00: RenderTarget_OGL*; +0x08: begin_ptr; +0x10: end_ptr (pair<uint32_t slot, ...> array)",
+      "metal_equivalent": "Configure MTLRenderPipelineDescriptor colorAttachments pixelFormats / writeMasks and MTLRenderPassDescriptor.",
+      "sample_callers": [
+        "0x100f59ee0"
+      ]
+    },
+    {
+      "id": 37,
+      "invoke_va": "0x100f69d30",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f69d10",
+      "destroy_va": "0x100f69ed0",
+      "site_count": 1,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniformMatrix4fv"
+      ],
+      "hal_operation": "Deferred glUniformMatrix4fv array update (transpose=GL_FALSE) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x0C: GLsizei count; +0x18: const float* data",
+      "metal_equivalent": "Copy count * 64 B float4x4 array into Metal constant buffer.",
+      "sample_callers": [
+        "0x100f5d1a0"
+      ]
+    },
+    {
+      "id": 38,
+      "invoke_va": "0x100f69f00",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f69ee0",
+      "destroy_va": "0x100f6a0a0",
+      "site_count": 1,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniformMatrix2fv"
+      ],
+      "hal_operation": "Deferred glUniformMatrix2fv array update (transpose=GL_FALSE) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x0C: GLsizei count; +0x18: const float* data",
+      "metal_equivalent": "Copy count * float2x2 (padded to std140/MSL alignment) into Metal constant buffer.",
+      "sample_callers": [
+        "0x100f5d370"
+      ]
+    },
+    {
+      "id": 39,
+      "invoke_va": "0x100f6a0d0",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f6a0b0",
+      "destroy_va": "0x100f6a270",
+      "site_count": 1,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform4fv"
+      ],
+      "hal_operation": "Deferred glUniform4fv array update (overload A, caller 0x100f5d540) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x0C: GLsizei count; +0x18: const float* data",
+      "metal_equivalent": "Copy count * 16 B float4 array into Metal constant buffer.",
+      "sample_callers": [
+        "0x100f5d540"
+      ]
+    },
+    {
+      "id": 40,
+      "invoke_va": "0x100f6a2a0",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f6a280",
+      "destroy_va": "0x100f6a440",
+      "site_count": 1,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform2uiv"
+      ],
+      "hal_operation": "Deferred glUniform2uiv array update with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x0C: GLsizei count; +0x18: const uint32_t* data",
+      "metal_equivalent": "Copy count * uint2 array (std140 16B stride if UBO) into Metal constant buffer.",
+      "sample_callers": [
+        "0x100f5d710"
+      ]
+    },
+    {
+      "id": 41,
+      "invoke_va": "0x100f6a470",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f6a450",
+      "destroy_va": "0x100f6a610",
+      "site_count": 1,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform4fv"
+      ],
+      "hal_operation": "Deferred glUniform4fv single-vector inline update (count=1, inline vec4 at payload+0x10) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x10..+0x1F: float[4] inline vec4",
+      "metal_equivalent": "Write 16 B float4 into Metal constant buffer.",
+      "sample_callers": [
+        "0x100f5d8d0"
+      ]
+    },
+    {
+      "id": 42,
+      "invoke_va": "0x100f6a810",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f6a7f0",
+      "destroy_va": "0x100f6a9b0",
+      "site_count": 1,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform4fv"
+      ],
+      "hal_operation": "Deferred glUniform4fv array update (overload B, caller 0x100f5dad0) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x0C: GLsizei count; +0x18: const float* data",
+      "metal_equivalent": "Copy count * 16 B float4 array into Metal constant buffer.",
+      "sample_callers": [
+        "0x100f5dad0"
+      ]
+    },
+    {
+      "id": 43,
+      "invoke_va": "0x100f6a9e0",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f6a9c0",
+      "destroy_va": "0x100f6ab80",
+      "site_count": 1,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform2fv"
+      ],
+      "hal_operation": "Deferred glUniform2fv array update with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x0C: GLsizei count; +0x18: const float* data",
+      "metal_equivalent": "Copy count * 8 B float2 array into Metal constant buffer.",
+      "sample_callers": [
+        "0x100f5dca0"
+      ]
+    },
+    {
+      "id": 44,
+      "invoke_va": "0x100f6abb0",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f6ab90",
+      "destroy_va": "0x100f6ad50",
+      "site_count": 1,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform4f"
+      ],
+      "hal_operation": "Deferred glUniform4f scalar-component update (4 inline floats) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: float w; +0x0C: GLint location; +0x10: float x; +0x14: float y; +0x18: float z",
+      "metal_equivalent": "Write 16 B float4 into Metal constant buffer.",
+      "sample_callers": [
+        "0x100f5de40"
+      ]
+    },
+    {
+      "id": 45,
+      "invoke_va": "0x100f6b100",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f6b0e0",
+      "destroy_va": "0x100f6b2a0",
+      "site_count": 1,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform4i"
+      ],
+      "hal_operation": "Deferred glUniform4i scalar-component update (4 inline int32s) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x0C: int x; +0x10: int y; +0x14: int z; +0x18: int w",
+      "metal_equivalent": "Write 16 B int4 into Metal constant buffer.",
+      "sample_callers": [
+        "0x100f5e070"
+      ]
+    },
+    {
+      "id": 46,
+      "invoke_va": "0x100f67dd0",
+      "invoke_size": "0x1a0",
+      "move_va": "0x100f67dc0",
+      "destroy_va": "0x100f67f70",
+      "site_count": 1,
+      "category": "Context/Sync",
+      "gl_calls": [
+        "glWaitSync",
+        "glIsSync",
+        "glDeleteSync",
+        "glFlush"
+      ],
+      "hal_operation": "Deferred shader/program async-compile GLsync wait: tombstone-checks ShaderProgram, waits on *(prog+0x3B0) via glWaitSync(GL_TIMEOUT_IGNORED) or glFlush fallback, deletes sync handle.",
+      "payload_layout": "payload+0x00: ShaderProgram*",
+      "metal_equivalent": "Await MTLLibrary / MTLRenderPipelineState async completion or MTLSharedEvent.",
+      "sample_callers": [
+        "0x100f5e3b0"
+      ]
+    },
+    {
+      "id": 47,
+      "invoke_va": "0x100f6b2c0",
+      "invoke_size": "0x190",
+      "move_va": "0x100f6b2b0",
+      "destroy_va": "0x100f6b450",
+      "site_count": 1,
+      "category": "Shader/Uniform",
+      "gl_calls": [
+        "glUseProgram",
+        "glUniform1i"
+      ],
+      "hal_operation": "Deferred glUniform1i sampler-unit binding update (caller 0x100f62dd0) with tombstone check and cached program bind.",
+      "payload_layout": "payload+0x00: ShaderProgram*; +0x08: GLint location; +0x0C: GLint texture_unit",
+      "metal_equivalent": "Bind texture slot index in Metal fragment/vertex texture table.",
+      "sample_callers": [
+        "0x100f62dd0"
+      ]
+    },
+    {
+      "id": 48,
+      "invoke_va": "0x100f9f490",
+      "invoke_size": "0x140",
+      "move_va": "0x100f9f470",
+      "destroy_va": "0x100f9f5d0",
+      "site_count": 1,
+      "category": "Buffer/Texture Upload",
+      "gl_calls": [
+        "glFlushMappedBufferRange"
+      ],
+      "hal_operation": "Deferred explicit mapped buffer range flush: tombstone-checks Buffer_OGL, binds buffer target (fn_100f77c30), calls glFlushMappedBufferRange(target, offset, length).",
+      "payload_layout": "payload+0x00: Buffer_OGL*; +0x08: GLenum buffer_target",
+      "metal_equivalent": "No-op on Apple Silicon UMA MTLResourceStorageModeShared (coherent); didModifyRange: only on discrete macOS Managed buffers.",
+      "sample_callers": [
+        "0x100f78160"
+      ]
+    },
+    {
+      "id": 49,
+      "invoke_va": "0x100f9f850",
+      "invoke_size": "0x140",
+      "move_va": "0x100f9f750",
+      "destroy_va": "0x100f9f990",
+      "site_count": 1,
+      "category": "Buffer/Texture Upload",
+      "gl_calls": [],
+      "hal_operation": "Deferred buffer sub-data upload: tombstone-checks Buffer_OGL, then calls Buffer_OGL::UploadSubData (fn_100f78260) with target, usage, offset, size, data ptr, and orphan/discard flag.",
+      "payload_layout": "payload+0x00: Buffer_OGL*; +0x08: const char* label; +0x10: GLenum target; +0x14: GLenum usage; +0x18: uint32_t offset; +0x1C: uint32_t size; +0x28: const void* data; +0x50: bool flag",
+      "metal_equivalent": "memcpy into ring-buffered MTLResourceStorageModeShared MTLBuffer (or MTLBlitCommandEncoder for private buffers).",
+      "sample_callers": [
+        "0x100f78260"
+      ]
+    },
+    {
+      "id": 50,
+      "invoke_va": "0x100f67af0",
+      "invoke_size": "0x1c0",
+      "move_va": "0x100f67ae0",
+      "destroy_va": "0x100f67cb0",
+      "site_count": 1,
+      "category": "FBO/RenderTarget",
+      "gl_calls": [
+        "glBindFramebuffer",
+        "glFramebufferTexture2D"
+      ],
+      "hal_operation": "Deferred FBO depth/stencil attachment detach: binds FBO, calls glFramebufferTexture2D(..., 0, 0) for GL_DEPTH_ATTACHMENT (0x8D00) & GL_STENCIL_ATTACHMENT (0x8D20), clears and releases depth ref.",
+      "payload_layout": "payload+0x00: RenderTarget_OGL*",
+      "metal_equivalent": "Clear MTLRenderPassDescriptor depthAttachment/stencilAttachment texture pointers.",
+      "sample_callers": [
+        "0x100f78cc0"
+      ]
+    },
+    {
+      "id": 51,
+      "invoke_va": "0x100fa1c20",
+      "invoke_size": "0x20",
+      "move_va": "0x100fa1c10",
+      "destroy_va": "0x100fa1c40",
+      "site_count": 1,
+      "category": "Context/Sync",
+      "gl_calls": [],
+      "hal_operation": "Deferred End-of-Frame Present marker: sets *(ctx+0xDD9) = 1 so render thread calls [NSOpenGLContext flushBuffer], and resets frame state flags *(ctx+0x1148) = 0.",
+      "payload_layout": "payload+0x00: ImmediateRenderContext_OGL*",
+      "metal_equivalent": "Mark MTLCommandBuffer to call presentDrawable: before commit.",
+      "sample_callers": [
+        "0x100f7ebd0"
+      ]
+    },
+    {
+      "id": 52,
+      "invoke_va": "0x100fa1c60",
+      "invoke_size": "0xc0",
+      "move_va": "0x100fa1c50",
+      "destroy_va": "0x100fa1d20",
+      "site_count": 1,
+      "category": "Query/Profiling",
+      "gl_calls": [],
+      "hal_operation": "Deferred per-frame draw/state counter rollup: averages draw/batch/primitive counters over N frames (*(ctx+0x40)), publishes snapshot fields, resets per-frame accumulators, and updates perf monitor (fn_100f7a510).",
+      "payload_layout": "payload+0x00: ImmediateRenderContext_OGL*",
+      "metal_equivalent": "Update host-side Metal frame telemetry counters.",
+      "sample_callers": [
+        "0x100f7ebd0"
+      ]
+    },
+    {
+      "id": 53,
+      "invoke_va": "0x100fa1d40",
+      "invoke_size": "0x350",
+      "move_va": "0x100fa1d30",
+      "destroy_va": "0x100fa2090",
+      "site_count": 1,
+      "category": "Context/Sync",
+      "gl_calls": [],
+      "hal_operation": "Deferred End-of-Frame steady_clock timer & Tombstone GC: records frame timestamps into *(ctx+0x1140)+0x180F8..0x18128, decrements TTLs in tombstone hash table (ctx+0x1078) freeing expired entries, and drains deferred-remove list [ctx+0x10E8, ctx+0x10F0).",
+      "payload_layout": "payload+0x00: ImmediateRenderContext_OGL*",
+      "metal_equivalent": "Update frame timing telemetry and advance triple-buffered Metal resource retirement queue.",
+      "sample_callers": [
+        "0x100f7ebd0"
+      ]
+    }
+  ]
+}

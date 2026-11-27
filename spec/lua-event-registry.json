@@ -1,0 +1,1044 @@
+{
+  "metadata": {
+    "target_binary": "osclient",
+    "arch": "x86_64",
+    "format": "Mach-O",
+    "uuid": "7215D2F8-C98E-3A9E-AA17-1244C2FDD823",
+    "key_functions": {
+      "component_event_registry_lookup": "0x10053ab10",
+      "component_subscribe": "0x10053adb0",
+      "component_unsubscribe": "0x10053b1d0",
+      "global_events_bind": "0x1004ea260",
+      "global_events_subscribe": "0x1004ed110",
+      "global_events_unsubscribe_by_fn": "0x1004ed690",
+      "global_events_unsubscribe_by_handle": "0x1004ed820",
+      "global_events_find_existing": "0x1004edab0",
+      "central_callback_table_register": "0x1004ede90",
+      "lua_engine_init": "0x1004e2a80",
+      "iftype_bind_events_and_subscribe": "0x1005141c0",
+      "hook_req_and_client_trigger_bind": "0x10005f820"
+    },
+    "static_tables": {
+      "lua_event_type_table_va": "0x1011c4ce8",
+      "lua_event_type_entry_count": 65,
+      "component_jump_table_va": "0x10053acb8",
+      "client_trigger_type_table_va": "0x1011b77b8",
+      "client_trigger_type_entry_count": 39
+    }
+  },
+  "registry_bounds": {
+    "min_id": 2,
+    "max_id": 60,
+    "switch_slot_count": 59,
+    "exposed_count": 36,
+    "unexposed_in_range_count": 23,
+    "enum_min_id": -1,
+    "enum_max_id": 63,
+    "enum_total_count": 65,
+    "global_bus_min_id": 0,
+    "global_bus_max_id": 62,
+    "min_registry_offset": "0x350",
+    "max_registry_offset": "0xa58"
+  },
+  "events": [
+    {
+      "id": -1,
+      "hex_id": "-0x01",
+      "enum_name": "NULL_EVENT",
+      "exposed": false,
+      "in_component_switch_range": false,
+      "global_bus_valid": false,
+      "registry_offset": null,
+      "case_va": null,
+      "category": "sentinel",
+      "notes": "Null/unset event sentinel"
+    },
+    {
+      "id": 0,
+      "hex_id": "0x00",
+      "enum_name": "POINTER_MOVE",
+      "exposed": false,
+      "in_component_switch_range": false,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": null,
+      "category": "input_pointer",
+      "notes": "Global bus only; pointer/cursor movement"
+    },
+    {
+      "id": 1,
+      "hex_id": "0x01",
+      "enum_name": "POINTER_PRESS",
+      "exposed": false,
+      "in_component_switch_range": false,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": null,
+      "category": "input_pointer",
+      "notes": "Global bus only; pointer/mouse button press"
+    },
+    {
+      "id": 2,
+      "hex_id": "0x02",
+      "enum_name": "POINTER_RELEASE",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x3e0",
+      "case_va": "0x10053ab32",
+      "category": "input_pointer",
+      "notes": "Component + global; pointer release (0x30-byte hook slot)"
+    },
+    {
+      "id": 3,
+      "hex_id": "0x03",
+      "enum_name": "POINTER_DRAG",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "input_pointer",
+      "notes": "Global bus only; components use ON_IF_DRAG (id 54)"
+    },
+    {
+      "id": 4,
+      "hex_id": "0x04",
+      "enum_name": "POINTER_CANCEL",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "input_pointer",
+      "notes": "Global bus only; pointer/touch cancel"
+    },
+    {
+      "id": 5,
+      "hex_id": "0x05",
+      "enum_name": "KEYBOARD_INPUT_FOCUS_CHANGE",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "input_keyboard",
+      "notes": "Global bus only; keyboard input focus transition"
+    },
+    {
+      "id": 6,
+      "hex_id": "0x06",
+      "enum_name": "TEXT_COMMAND_RECEIVED",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "input_keyboard",
+      "notes": "Global bus only; text/console command received"
+    },
+    {
+      "id": 7,
+      "hex_id": "0x07",
+      "enum_name": "WHEEL_SCROLL",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x6f8",
+      "case_va": "0x10053ac0a",
+      "category": "input_pointer",
+      "notes": "Component + global; mouse wheel scroll (0x30-byte hook slot)"
+    },
+    {
+      "id": 8,
+      "hex_id": "0x08",
+      "enum_name": "KEY_DOWN",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x788",
+      "case_va": "0x10053abc2",
+      "category": "input_keyboard",
+      "notes": "Component + global; key down (0x30-byte hook slot)"
+    },
+    {
+      "id": 9,
+      "hex_id": "0x09",
+      "enum_name": "KEY_UP",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x7b8",
+      "case_va": "0x10053ac49",
+      "category": "input_keyboard",
+      "notes": "Component + global; key up (0x30-byte hook slot)"
+    },
+    {
+      "id": 10,
+      "hex_id": "0x0a",
+      "enum_name": "KEY_TYPE",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x758",
+      "case_va": "0x10053ac52",
+      "category": "input_keyboard",
+      "notes": "Component + global; character typed (0x30-byte hook slot)"
+    },
+    {
+      "id": 11,
+      "hex_id": "0x0b",
+      "enum_name": "ON_VAR_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x590",
+      "case_va": "0x10053abe6",
+      "category": "state_transmit",
+      "notes": "Component + global; varp transmit (0x48-byte filtered hook slot)"
+    },
+    {
+      "id": 12,
+      "hex_id": "0x0c",
+      "enum_name": "ON_INV_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x5d8",
+      "case_va": "0x10053ac16",
+      "category": "state_transmit",
+      "notes": "Component + global; inventory transmit (0x48-byte filtered hook slot; payload keys: slot, items)"
+    },
+    {
+      "id": 13,
+      "hex_id": "0x0d",
+      "enum_name": "ON_STAT_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x620",
+      "case_va": "0x10053ac22",
+      "category": "state_transmit",
+      "notes": "Component + global; skill/stat transmit (0x48-byte filtered hook slot; payload key: xp)"
+    },
+    {
+      "id": 14,
+      "hex_id": "0x0e",
+      "enum_name": "ON_CHAT_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x728",
+      "case_va": "0x10053ac64",
+      "category": "social_chat",
+      "notes": "Component + global; chat message transmit (0x30-byte hook slot; payload keys: tick, sender)"
+    },
+    {
+      "id": 15,
+      "hex_id": "0x0f",
+      "enum_name": "ON_FRIEND_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x7e8",
+      "case_va": "0x10053ac5b",
+      "category": "social_chat",
+      "notes": "Component + global; friends list transmit (0x30-byte hook slot; payload keys: user, node, lastSeen)"
+    },
+    {
+      "id": 16,
+      "hex_id": "0x10",
+      "enum_name": "ON_STOCK_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x9f8",
+      "case_va": "0x10053ab7a",
+      "category": "economy_ge",
+      "notes": "Component + global; Grand Exchange stock offer transmit (0x30-byte hook slot; payload key: offer)"
+    },
+    {
+      "id": 17,
+      "hex_id": "0x11",
+      "enum_name": "ON_ACTIVE_OFFERS_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0xa28",
+      "case_va": "0x10053abf2",
+      "category": "economy_ge",
+      "notes": "Component + global; active Grand Exchange offers transmit (0x30-byte hook slot)"
+    },
+    {
+      "id": 18,
+      "hex_id": "0x12",
+      "enum_name": "ON_CLAN_RECORD_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x848",
+      "case_va": "0x10053abaa",
+      "category": "social_chat",
+      "notes": "Component + global; clan record/settings transmit (0x30-byte hook slot)"
+    },
+    {
+      "id": 19,
+      "hex_id": "0x13",
+      "enum_name": "ON_CLAN_CHANNEL_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x878",
+      "case_va": "0x10053ab56",
+      "category": "social_chat",
+      "notes": "Component + global; clan channel transmit (0x30-byte hook slot)"
+    },
+    {
+      "id": 20,
+      "hex_id": "0x14",
+      "enum_name": "ON_FRIEND_CHANNEL_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x818",
+      "case_va": "0x10053ac2e",
+      "category": "social_chat",
+      "notes": "Component + global; friends-chat channel transmit (0x30-byte hook slot)"
+    },
+    {
+      "id": 21,
+      "hex_id": "0x15",
+      "enum_name": "ON_TARGET_ENTER",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x530",
+      "case_va": "0x10053ac37",
+      "category": "interface_ui",
+      "notes": "Component + global; targeting cursor enters component (0x30-byte hook slot)"
+    },
+    {
+      "id": 22,
+      "hex_id": "0x16",
+      "enum_name": "ON_TARGET_LEAVE",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x560",
+      "case_va": "0x10053ac7f",
+      "category": "interface_ui",
+      "notes": "Component + global; targeting cursor leaves component (0x30-byte hook slot)"
+    },
+    {
+      "id": 23,
+      "hex_id": "0x17",
+      "enum_name": "ON_NPC_OP",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_op",
+      "notes": "Global bus only; NPC interaction op"
+    },
+    {
+      "id": 24,
+      "hex_id": "0x18",
+      "enum_name": "ON_LOC_OP",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_op",
+      "notes": "Global bus only; scenery/loc interaction op"
+    },
+    {
+      "id": 25,
+      "hex_id": "0x19",
+      "enum_name": "ON_TILE_OP",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_op",
+      "notes": "Global bus only; ground tile interaction op"
+    },
+    {
+      "id": 26,
+      "hex_id": "0x1a",
+      "enum_name": "ON_PLAYER_OP",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_op",
+      "notes": "Global bus only; player interaction op"
+    },
+    {
+      "id": 27,
+      "hex_id": "0x1b",
+      "enum_name": "ON_OBJ_OP",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_op",
+      "notes": "Global bus only; ground item/obj interaction op"
+    },
+    {
+      "id": 28,
+      "hex_id": "0x1c",
+      "enum_name": "ON_COMPONENT_OP",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_op",
+      "notes": "Global bus only; global component op (components use ON_IF_OP id 56)"
+    },
+    {
+      "id": 29,
+      "hex_id": "0x1d",
+      "enum_name": "ON_RUN_ENERGY_TRANSMIT",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "state_transmit",
+      "notes": "Global bus only; run energy updated"
+    },
+    {
+      "id": 30,
+      "hex_id": "0x1e",
+      "enum_name": "ON_RUN_WEIGHT_TRANSMIT",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "state_transmit",
+      "notes": "Global bus only; run weight updated"
+    },
+    {
+      "id": 31,
+      "hex_id": "0x1f",
+      "enum_name": "ON_REBOOT_TIMER_TRANSMIT",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "state_transmit",
+      "notes": "Global bus only; server reboot timer updated"
+    },
+    {
+      "id": 32,
+      "hex_id": "0x20",
+      "enum_name": "ON_DIALOG_ABORT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x8d8",
+      "case_va": "0x10053ac6d",
+      "category": "interface_ui",
+      "notes": "Component + global; dialog closed/aborted (0x30-byte hook slot)"
+    },
+    {
+      "id": 33,
+      "hex_id": "0x21",
+      "enum_name": "ON_SUB_CHANGE",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x908",
+      "case_va": "0x10053ab3e",
+      "category": "interface_ui",
+      "notes": "Component + global; sub-interface mounted/unmounted (0x30-byte hook slot)"
+    },
+    {
+      "id": 34,
+      "hex_id": "0x22",
+      "enum_name": "ON_MAP_REBUILD_PRE",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x968",
+      "case_va": "0x10053abb6",
+      "category": "world_lifecycle",
+      "notes": "Component + global; pre-map-rebuild notification (0x30-byte hook slot)"
+    },
+    {
+      "id": 35,
+      "hex_id": "0x23",
+      "enum_name": "ON_MAP_REBUILD_POST",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x998",
+      "case_va": "0x10053ac88",
+      "category": "world_lifecycle",
+      "notes": "Component + global; post-map-rebuild notification (0x30-byte hook slot)"
+    },
+    {
+      "id": 36,
+      "hex_id": "0x24",
+      "enum_name": "ON_MINIMENU_REBUILD",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "minimenu_script",
+      "notes": "Global bus only; right-click minimenu rebuilt"
+    },
+    {
+      "id": 37,
+      "hex_id": "0x25",
+      "enum_name": "ON_MINIMENU_CLICK",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "minimenu_script",
+      "notes": "Global bus only; minimenu entry clicked"
+    },
+    {
+      "id": 38,
+      "hex_id": "0x26",
+      "enum_name": "ON_CLIENTSCRIPT",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "minimenu_script",
+      "notes": "Global bus only; CS2 clientscript hook"
+    },
+    {
+      "id": 39,
+      "hex_id": "0x27",
+      "enum_name": "ON_GAME_STATE_CHANGED",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_lifecycle",
+      "notes": "Global bus only; game state changed (carries GameStateTrigger 0..4)"
+    },
+    {
+      "id": 40,
+      "hex_id": "0x28",
+      "enum_name": "ON_LOC_LOAD",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_lifecycle",
+      "notes": "Global bus only; scenery/loc loaded into scene"
+    },
+    {
+      "id": 41,
+      "hex_id": "0x29",
+      "enum_name": "ON_LOC_UNLOAD",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_lifecycle",
+      "notes": "Global bus only; scenery/loc unloaded from scene"
+    },
+    {
+      "id": 42,
+      "hex_id": "0x2a",
+      "enum_name": "ON_NPC_LOAD",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_lifecycle",
+      "notes": "Global bus only; NPC loaded into scene"
+    },
+    {
+      "id": 43,
+      "hex_id": "0x2b",
+      "enum_name": "ON_NPC_UNLOAD",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_lifecycle",
+      "notes": "Global bus only; NPC unloaded from scene"
+    },
+    {
+      "id": 44,
+      "hex_id": "0x2c",
+      "enum_name": "ON_GAME_TICK",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "world_lifecycle",
+      "notes": "Global bus only; 600ms server game tick"
+    },
+    {
+      "id": 45,
+      "hex_id": "0x2d",
+      "enum_name": "ON_SCREEN_RESIZE",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x938",
+      "case_va": "0x10053ab4a",
+      "category": "interface_ui",
+      "notes": "Component + global; client viewport resized (0x30-byte hook slot)"
+    },
+    {
+      "id": 46,
+      "hex_id": "0x2e",
+      "enum_name": "ON_VARBIT_UPDATE",
+      "exposed": false,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": "0x10053acb6",
+      "category": "state_transmit",
+      "notes": "Global bus only; varbit updated (components use ON_VAR_TRANSMIT id 11)"
+    },
+    {
+      "id": 47,
+      "hex_id": "0x2f",
+      "enum_name": "ON_IF_LOAD",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x350",
+      "case_va": "0x10053ab9e",
+      "category": "interface_ui",
+      "notes": "Component + global; interface/component loaded (0x30-byte hook slot; lowest offset 0x350)"
+    },
+    {
+      "id": 48,
+      "hex_id": "0x30",
+      "enum_name": "ON_IF_CLICK",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x380",
+      "case_va": "0x10053ab6e",
+      "category": "interface_ui",
+      "notes": "Component + global; component clicked (0x30-byte hook slot)"
+    },
+    {
+      "id": 49,
+      "hex_id": "0x31",
+      "enum_name": "ON_IF_CLICK_REPEAT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x3b0",
+      "case_va": "0x10053abfe",
+      "category": "interface_ui",
+      "notes": "Component + global; component click repeat (0x30-byte hook slot)"
+    },
+    {
+      "id": 50,
+      "hex_id": "0x32",
+      "enum_name": "ON_IF_HOLD",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x410",
+      "case_va": "0x10053ab62",
+      "category": "interface_ui",
+      "notes": "Component + global; component pointer hold (0x30-byte hook slot)"
+    },
+    {
+      "id": 51,
+      "hex_id": "0x33",
+      "enum_name": "ON_IF_MOUSEOVER",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x440",
+      "case_va": "0x10053ac9a",
+      "category": "interface_ui",
+      "notes": "Component + global; component mouseover (0x30-byte hook slot)"
+    },
+    {
+      "id": 52,
+      "hex_id": "0x34",
+      "enum_name": "ON_IF_MOUSEREPEAT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x470",
+      "case_va": "0x10053ac91",
+      "category": "interface_ui",
+      "notes": "Component + global; component mouseover repeat (0x30-byte hook slot)"
+    },
+    {
+      "id": 53,
+      "hex_id": "0x35",
+      "enum_name": "ON_IF_MOUSELEAVE",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x4a0",
+      "case_va": "0x10053ab92",
+      "category": "interface_ui",
+      "notes": "Component + global; component mouseleave (0x30-byte hook slot)"
+    },
+    {
+      "id": 54,
+      "hex_id": "0x36",
+      "enum_name": "ON_IF_DRAG",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x4d0",
+      "case_va": "0x10053abce",
+      "category": "interface_ui",
+      "notes": "Component + global; component drag (0x30-byte hook slot)"
+    },
+    {
+      "id": 55,
+      "hex_id": "0x37",
+      "enum_name": "ON_IF_DRAG_COMPLETE",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x500",
+      "case_va": "0x10053ac40",
+      "category": "interface_ui",
+      "notes": "Component + global; component drag complete (0x30-byte hook slot)"
+    },
+    {
+      "id": 56,
+      "hex_id": "0x38",
+      "enum_name": "ON_IF_OP",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x698",
+      "case_va": "0x10053abda",
+      "category": "interface_ui",
+      "notes": "Component + global; component option invoked (0x30-byte hook slot)"
+    },
+    {
+      "id": 57,
+      "hex_id": "0x39",
+      "enum_name": "ON_IF_OPT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x6c8",
+      "case_va": "0x10053acac",
+      "category": "interface_ui",
+      "notes": "Component + global; component target-option invoked (0x30-byte hook slot)"
+    },
+    {
+      "id": 58,
+      "hex_id": "0x3a",
+      "enum_name": "ON_IF_TIMER",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x668",
+      "case_va": "0x10053ab86",
+      "category": "interface_ui",
+      "notes": "Component + global; component frame timer (0x30-byte hook slot)"
+    },
+    {
+      "id": 59,
+      "hex_id": "0x3b",
+      "enum_name": "ON_IF_MISC_TRANSMIT",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0x8a8",
+      "case_va": "0x10053ac76",
+      "category": "interface_ui",
+      "notes": "Component + global; component miscellaneous transmit (0x30-byte hook slot)"
+    },
+    {
+      "id": 60,
+      "hex_id": "0x3c",
+      "enum_name": "ON_IF_COMPONENT_CHANGED",
+      "exposed": true,
+      "in_component_switch_range": true,
+      "global_bus_valid": true,
+      "registry_offset": "0xa58",
+      "case_va": "0x10053aca3",
+      "category": "interface_ui",
+      "notes": "Component + global; component property/state changed (0x30-byte hook slot; highest offset 0xa58)"
+    },
+    {
+      "id": 61,
+      "hex_id": "0x3d",
+      "enum_name": "ON_PERF_CAPTURE_START",
+      "exposed": false,
+      "in_component_switch_range": false,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": null,
+      "category": "diagnostics",
+      "notes": "Global bus only; performance capture started"
+    },
+    {
+      "id": 62,
+      "hex_id": "0x3e",
+      "enum_name": "ON_PERF_CAPTURE_END",
+      "exposed": false,
+      "in_component_switch_range": false,
+      "global_bus_valid": true,
+      "registry_offset": null,
+      "case_va": null,
+      "category": "diagnostics",
+      "notes": "Global bus only; performance capture ended (max valid ID in osrs.Events.subscribe)"
+    },
+    {
+      "id": 63,
+      "hex_id": "0x3f",
+      "enum_name": "COUNT",
+      "exposed": false,
+      "in_component_switch_range": false,
+      "global_bus_valid": false,
+      "registry_offset": null,
+      "case_va": null,
+      "category": "sentinel",
+      "notes": "Enum count sentinel (> 0x3e triggers 'Invalid event: %d' in osrs.Events.subscribe)"
+    }
+  ],
+  "game_state_triggers": [
+    {
+      "id": 0,
+      "enum_name": "ENTER_TITLE_STATE"
+    },
+    {
+      "id": 1,
+      "enum_name": "ENTER_LOADING_STATE"
+    },
+    {
+      "id": 2,
+      "enum_name": "ENTER_WORLD_STATE"
+    },
+    {
+      "id": 3,
+      "enum_name": "LEAVE_WORLD_STATE"
+    },
+    {
+      "id": 4,
+      "enum_name": "ENTER_WORLD_HOP_STATE"
+    }
+  ],
+  "client_trigger_types": [
+    {
+      "id": 10,
+      "hex_id": "0x0a",
+      "enum_name": "OPWORLDMAPELEMENT1"
+    },
+    {
+      "id": 11,
+      "hex_id": "0x0b",
+      "enum_name": "OPWORLDMAPELEMENT2"
+    },
+    {
+      "id": 12,
+      "hex_id": "0x0c",
+      "enum_name": "OPWORLDMAPELEMENT3"
+    },
+    {
+      "id": 13,
+      "hex_id": "0x0d",
+      "enum_name": "OPWORLDMAPELEMENT4"
+    },
+    {
+      "id": 14,
+      "hex_id": "0x0e",
+      "enum_name": "OPWORLDMAPELEMENT5"
+    },
+    {
+      "id": 15,
+      "hex_id": "0x0f",
+      "enum_name": "WORLDMAPELEMENTMOUSEOVER"
+    },
+    {
+      "id": 16,
+      "hex_id": "0x10",
+      "enum_name": "WORLDMAPELEMENTMOUSELEAVE"
+    },
+    {
+      "id": 17,
+      "hex_id": "0x11",
+      "enum_name": "WORLDMAPELEMENTMOUSEREPEAT"
+    },
+    {
+      "id": 18,
+      "hex_id": "0x12",
+      "enum_name": "INV_CHANGED"
+    },
+    {
+      "id": 30,
+      "hex_id": "0x1e",
+      "enum_name": "GCLIENTCLICKNPC"
+    },
+    {
+      "id": 31,
+      "hex_id": "0x1f",
+      "enum_name": "GCLIENTCLICKLOC"
+    },
+    {
+      "id": 32,
+      "hex_id": "0x20",
+      "enum_name": "GCLIENTCLICKOBJ"
+    },
+    {
+      "id": 33,
+      "hex_id": "0x21",
+      "enum_name": "GCLIENTCLICKPLAYER"
+    },
+    {
+      "id": 34,
+      "hex_id": "0x22",
+      "enum_name": "GCLIENTCLICKTILE"
+    },
+    {
+      "id": 35,
+      "hex_id": "0x23",
+      "enum_name": "LOADNPC"
+    },
+    {
+      "id": 36,
+      "hex_id": "0x24",
+      "enum_name": "UNLOADNPC"
+    },
+    {
+      "id": 37,
+      "hex_id": "0x25",
+      "enum_name": "LOADLOC"
+    },
+    {
+      "id": 38,
+      "hex_id": "0x26",
+      "enum_name": "LOCCHANGE"
+    },
+    {
+      "id": 39,
+      "hex_id": "0x27",
+      "enum_name": "LOADOBJ"
+    },
+    {
+      "id": 40,
+      "hex_id": "0x28",
+      "enum_name": "UNLOADOBJ"
+    },
+    {
+      "id": 41,
+      "hex_id": "0x29",
+      "enum_name": "LOADPLAYER"
+    },
+    {
+      "id": 42,
+      "hex_id": "0x2a",
+      "enum_name": "UNLOADPLAYER"
+    },
+    {
+      "id": 45,
+      "hex_id": "0x2d",
+      "enum_name": "UPDATEOBJSTACK"
+    },
+    {
+      "id": 46,
+      "hex_id": "0x2e",
+      "enum_name": "UPDATEOBJCOUNT"
+    },
+    {
+      "id": 47,
+      "hex_id": "0x2f",
+      "enum_name": "COORDDESTINATION"
+    },
+    {
+      "id": 48,
+      "hex_id": "0x30",
+      "enum_name": "COORDMOUSEOVER"
+    },
+    {
+      "id": 49,
+      "hex_id": "0x31",
+      "enum_name": "PLAYERROUTEUPDATE"
+    },
+    {
+      "id": 50,
+      "hex_id": "0x32",
+      "enum_name": "NPCROUTEUPDATE"
+    },
+    {
+      "id": 73,
+      "hex_id": "0x49",
+      "enum_name": "PROC"
+    },
+    {
+      "id": 76,
+      "hex_id": "0x4c",
+      "enum_name": "CLIENTSCRIPT"
+    },
+    {
+      "id": 77,
+      "hex_id": "0x4d",
+      "enum_name": "HELDOBJOVERLAY"
+    },
+    {
+      "id": 78,
+      "hex_id": "0x4e",
+      "enum_name": "ONCLICKLOC"
+    },
+    {
+      "id": 79,
+      "hex_id": "0x4f",
+      "enum_name": "ONCLICKOBJ"
+    },
+    {
+      "id": 80,
+      "hex_id": "0x50",
+      "enum_name": "ONCLICKNPC"
+    },
+    {
+      "id": 81,
+      "hex_id": "0x51",
+      "enum_name": "ONCLICKPLAYER"
+    },
+    {
+      "id": 82,
+      "hex_id": "0x52",
+      "enum_name": "ONMINIMENUOPEN"
+    },
+    {
+      "id": 83,
+      "hex_id": "0x53",
+      "enum_name": "ONMINIMENUCLOSE"
+    },
+    {
+      "id": 85,
+      "hex_id": "0x55",
+      "enum_name": "GROUPCHANGE"
+    },
+    {
+      "id": 86,
+      "hex_id": "0x56",
+      "enum_name": "INTERPOLATE"
+    }
+  ]
+}

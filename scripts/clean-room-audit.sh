@@ -50,7 +50,7 @@ check_pattern() {
   local pat="$2"
   local hits
   hits=$(grep -rnE --binary-files=without-match \
-    --exclude-dir=.git --exclude-dir=__pycache__ --exclude-dir=.venv \
+    --exclude=.git --exclude-dir=.git --exclude-dir=__pycache__ --exclude-dir=.venv \
     "$pat" "$ROOT" 2>/dev/null || true)
   if [ -n "$hits" ]; then
     echo "[FAIL] Hygiene violation ($label):"

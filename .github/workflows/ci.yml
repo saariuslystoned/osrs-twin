@@ -7,10 +7,35 @@ on:
     branches: [main]
 
 jobs:
-  clean-room-audit:
-    name: Clean-Room & Boundary Audit
+  verify:
+    name: Build, ABI, Unit Tests, Twin & Clean-Room Audit
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Run clean-room audit
+
+      - name: Set up toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang python3
+          clang --version
+          clang++ --version
+          python3 --version
+
+      - name: Verify C11 & C++17 public headers
+        run: make verify-headers
+
+      - name: Run full Makefile verification gate
+        run: make verify
+
+      - name: Run top-level Python test suite
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run digital twin 7-pillar self-test (JSON)
+        run: twin/freerunescape-twin self-test --json
+
+      - name: Run digital twin HAL & UBO check (JSON)
+        run: twin/freerunescape-twin hal-check --json
+
+      - name: Run clean-room OSS audit
         run: bash scripts/clean-room-audit.sh

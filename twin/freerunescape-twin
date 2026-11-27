@@ -1,0 +1,2405 @@
+#!/usr/bin/env python3
+"""
+freerunescape-twin — Unified Clean-Room Digital Twin CLI (v0.1)
+
+Copyright 2026 FreeRuneScape Contributors
+SPDX-License-Identifier: Apache-2.0
+
+Offline verifier, benchmark runner, HAL/UBO layout checker, and trace emitter
+spanning the C11/C++17 kernel, collision/tick simulator, JS5/CS2 decoders,
+Lua plugin SDK mock, and Dink/WikiSync/observer trace pipelines.
+
+All JSON verdicts conform to twin/REWARD-SCHEMA.json (freerunescape.twin.v1).
+Zero external dependencies (Python 3 stdlib only). Strictly offline (mock_mode=1).
+"""
+
+from __future__ import annotations
+
+import argparse
+import ctypes
+import datetime as dt
+import hashlib
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import Any, Dict, List, Optional, Tuple
+
+TWIN_DIR = Path(__file__).resolve().parent
+REPO_ROOT = TWIN_DIR.parent
+SCHEMA_PATH = TWIN_DIR / "REWARD-SCHEMA.json"
+BUILD_DIR = REPO_ROOT / "build"
+SHLIB_PATH = BUILD_DIR / "libfreerunescape.frslib"
+TEST_C11_BIN = BUILD_DIR / "test_c11_abi"
+TEST_CXX17_BIN = BUILD_DIR / "test_cxx17_abi"
+HEADER_PATH = REPO_ROOT / "include" / "freerunescape.h"
+SPEC_DIR = REPO_ROOT / "spec"
+
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+# =============================================================================
+# Schema & Constants
+# =============================================================================
+
+SCHEMA_VERSION = "freerunescape.twin.v1"
+OBSERVER_SCHEMA_VERSION = "freerunescape.observer.v1"
+DINK_SCHEMA_VERSION = "freerunescape.dink.v1"
+WIKISYNC_SCHEMA_VERSION = "freerunescape.wikisync.v1"
+
+REQUIRED_VERDICT_KEYS = (
+    "schema_version",
+    "domain",
+    "target",
+    "workload",
+    "mock_mode",
+    "pass",
+    "reward",
+    "fault_reason",
+    "eval_ms",
+    "checks",
+)
+
+VALID_DOMAINS = {
+    "self-test",
+    "hal-check",
+    "bench",
+    "emit-trace",
+    "collision",
+    "combat",
+    "decoders",
+    "lua-sdk",
+    "observer",
+}
+
+VALID_TARGETS = {
+    "host-mock",
+    "c11-kernel",
+    "python-fallback",
+    "osrs-twin-v01",
+}
+
+DINK_EVENT_TYPES = {
+    "KILL",
+    "LOOT",
+    "LEVEL",
+    "QUEST",
+    "DEATH",
+    "COLLECTION",
+    "COMBAT_ACHIEVEMENT",
+    "CLUE",
+    "SLAYER",
+}
+
+# Frozen 32-bit collision constants matching include/freerunescape.h
+FRS_TICK_MS = 600
+FRS_COL_NONE = 0x00000000
+FRS_COL_W_N = 1 << 1
+FRS_COL_W_E = 1 << 3
+FRS_COL_W_S = 1 << 5
+FRS_COL_W_W = 1 << 7
+FRS_COL_LOC = 1 << 8
+FRS_COL_VIS_LOC = 1 << 17
+FRS_COL_WR_GROUND_DECOR = 1 << 18
+FRS_COL_BLOCK_NPC_AND_PLAYERS = 1 << 19
+FRS_COL_WR_GRND = 1 << 21
+FRS_COL_BLOCK_ALL = 1 << 24
+FRS_COL_SQ_BLOCKED = 0x01240100
+FRS_COL_NPC_SQ_BLOCKED = 0x01040100
+
+# Frozen RuneTek 7 UBO block specs & FNV-1 32-bit hashes
+CORE_UBOS: Tuple[Tuple[str, int, int, int], ...] = (
+    ("ViewTransforms", 400, 16, 0x376F8FC1),
+    ("ModelConsts", 96, 16, 0x013430AC),
+    ("TerrainConsts", 128, 16, 0x9A1F3608),
+    ("WaterShaderConsts", 64, 16, 0x88F8D181),
+    ("SunlightShadows", 720, 16, 0x36F51266),
+)
+
+# Tick event enum values matching include/freerunescape.h
+FRS_EVT_NONE = 0
+FRS_EVT_MOVE = 1
+FRS_EVT_ATTACK_SWING = 2
+FRS_EVT_XP_DROP = 3
+FRS_EVT_HITSPLAT = 4
+FRS_EVT_NPC_DEATH = 5
+FRS_EVT_NPC_RESPAWN = 6
+FRS_EVT_LOOT_DROP = 7
+FRS_EVT_VARP_CHANGE = 8
+FRS_EVT_VARBIT_CHANGE = 9
+
+EVT_TYPE_NAMES = {
+    FRS_EVT_NONE: "NONE",
+    FRS_EVT_MOVE: "MOVE",
+    FRS_EVT_ATTACK_SWING: "ATTACK_SWING",
+    FRS_EVT_XP_DROP: "XP_DROP",
+    FRS_EVT_HITSPLAT: "HITSPLAT",
+    FRS_EVT_NPC_DEATH: "NPC_DEATH",
+    FRS_EVT_NPC_RESPAWN: "NPC_RESPAWN",
+    FRS_EVT_LOOT_DROP: "LOOT_DROP",
+    FRS_EVT_VARP_CHANGE: "VARP_CHANGE",
+    FRS_EVT_VARBIT_CHANGE: "VARBIT_CHANGE",
+}
+
+# Fixed deterministic base epoch for reproducible trace timestamps
+TRACE_EPOCH_UTC = dt.datetime(2026, 1, 1, 0, 0, 0, tzinfo=dt.timezone.utc)
+
+
+# =============================================================================
+# C11 ctypes ABI Mirrors
+# =============================================================================
+
+
+class FrsCoord(ctypes.Structure):
+    _fields_ = [
+        ("x", ctypes.c_int32),
+        ("y", ctypes.c_int32),
+        ("plane", ctypes.c_int32),
+    ]
+
+
+class FrsTwinConfig(ctypes.Structure):
+    _fields_ = [
+        ("struct_size", ctypes.c_uint32),
+        ("mock_mode", ctypes.c_int),
+        ("seed", ctypes.c_uint64),
+        ("tick_ms", ctypes.c_uint32),
+        ("map_width", ctypes.c_uint32),
+        ("map_height", ctypes.c_uint32),
+        ("max_agents", ctypes.c_uint32),
+        ("max_npcs", ctypes.c_uint32),
+        ("max_varps", ctypes.c_uint32),
+        ("max_varbits", ctypes.c_uint32),
+        ("symmetric_los", ctypes.c_int),
+        ("enable_npc_wander", ctypes.c_int),
+    ]
+
+
+class FrsWeaponSpec(ctypes.Structure):
+    _fields_ = [
+        ("attack_bonus", ctypes.c_int32),
+        ("strength_bonus", ctypes.c_int32),
+        ("attack_speed_ticks", ctypes.c_int32),
+        ("hitsplat_delay_ticks", ctypes.c_int32),
+    ]
+
+
+class FrsNpcSpec(ctypes.Structure):
+    _fields_ = [
+        ("npc_type_id", ctypes.c_uint32),
+        ("combat_level", ctypes.c_int32),
+        ("max_hp", ctypes.c_int32),
+        ("def_level", ctypes.c_int32),
+        ("def_bonus", ctypes.c_int32),
+        ("respawn_ticks", ctypes.c_int32),
+        ("death_ticks", ctypes.c_int32),
+    ]
+
+
+class FrsAgentState(ctypes.Structure):
+    _fields_ = [
+        ("agent_id", ctypes.c_uint32),
+        ("pos", FrsCoord),
+        ("attack_lvl", ctypes.c_int32),
+        ("strength_lvl", ctypes.c_int32),
+        ("defence_lvl", ctypes.c_int32),
+        ("hitpoints_lvl", ctypes.c_int32),
+        ("style", ctypes.c_int),
+        ("weapon", FrsWeaponSpec),
+        ("running", ctypes.c_int),
+        ("target_npc_id", ctypes.c_int32),
+        ("attack_cooldown", ctypes.c_int32),
+        ("xp_attack", ctypes.c_double),
+        ("xp_strength", ctypes.c_double),
+        ("xp_defence", ctypes.c_double),
+        ("xp_hitpoints", ctypes.c_double),
+        ("kills", ctypes.c_uint32),
+        ("inventory_count", ctypes.c_uint32),
+    ]
+
+
+class FrsNpcState(ctypes.Structure):
+    _fields_ = [
+        ("npc_id", ctypes.c_uint32),
+        ("spec", FrsNpcSpec),
+        ("spawn_pos", FrsCoord),
+        ("pos", FrsCoord),
+        ("hp", ctypes.c_int32),
+        ("alive", ctypes.c_int),
+        ("dying_until_tick", ctypes.c_int64),
+        ("respawn_tick", ctypes.c_int64),
+        ("last_attacker_id", ctypes.c_int32),
+        ("wander_min_x", ctypes.c_int32),
+        ("wander_min_y", ctypes.c_int32),
+        ("wander_max_x", ctypes.c_int32),
+        ("wander_max_y", ctypes.c_int32),
+        ("has_wander_bounds", ctypes.c_int),
+    ]
+
+
+class FrsTickEvent(ctypes.Structure):
+    _fields_ = [
+        ("type", ctypes.c_int),
+        ("tick", ctypes.c_uint64),
+        ("actor_id", ctypes.c_uint32),
+        ("target_id", ctypes.c_uint32),
+        ("x", ctypes.c_int32),
+        ("y", ctypes.c_int32),
+        ("value_a", ctypes.c_int32),
+        ("value_b", ctypes.c_int32),
+        ("xp_primary", ctypes.c_double),
+        ("xp_hitpoints", ctypes.c_double),
+    ]
+
+
+class FrsTickState(ctypes.Structure):
+    _fields_ = [
+        ("tick", ctypes.c_uint64),
+        ("sim_time_ms", ctypes.c_uint64),
+        ("rng_state", ctypes.c_uint64),
+        ("active_agents", ctypes.c_uint32),
+        ("alive_npcs", ctypes.c_uint32),
+        ("pending_hitsplats", ctypes.c_uint32),
+        ("events_emitted_last_tick", ctypes.c_uint32),
+        ("mock_mode", ctypes.c_int),
+    ]
+
+
+class FrsCs2VmLimits(ctypes.Structure):
+    _fields_ = [
+        ("int_stack_capacity", ctypes.c_uint32),
+        ("obj_stack_capacity", ctypes.c_uint32),
+        ("long_stack_capacity", ctypes.c_uint32),
+        ("call_depth_max", ctypes.c_uint32),
+        ("array_length_cap", ctypes.c_uint32),
+        ("triggerop_max_depth", ctypes.c_uint32),
+        ("obj_variant_bytes", ctypes.c_uint32),
+        ("call_frame_bytes", ctypes.c_uint32),
+        ("default_exec_budget", ctypes.c_uint32),
+    ]
+
+
+class FrsRt7Functor(ctypes.Structure):
+    _fields_ = [
+        ("invoke", ctypes.c_void_p),
+        ("_pad0", ctypes.c_uint64),
+        ("payload", ctypes.c_uint8 * 160),
+        ("move_construct", ctypes.c_void_p),
+        ("destroy", ctypes.c_void_p),
+    ]
+
+
+class FrsUboViewTransforms(ctypes.Structure):
+    _fields_ = [
+        ("uCameraPosition", ctypes.c_float * 3),
+        ("_pad_camera_w", ctypes.c_float),
+        ("uViewMatrix", (ctypes.c_float * 4) * 4),
+        ("uInvViewMatrix", (ctypes.c_float * 4) * 4),
+        ("uProjectionMatrix", (ctypes.c_float * 4) * 4),
+        ("uViewProjMatrix", (ctypes.c_float * 4) * 4),
+        ("uInvViewProjMatrix", (ctypes.c_float * 4) * 4),
+        ("uZBufferParams", ctypes.c_float * 4),
+        ("uViewportLookupScale", ctypes.c_float * 4),
+        ("uViewportOffsetScale", ctypes.c_float * 4),
+        ("uFullScreenLookupScale", ctypes.c_float * 4),
+    ]
+
+
+class FrsUboModelConsts(ctypes.Structure):
+    _fields_ = [
+        ("uModelMatrix", (ctypes.c_float * 4) * 4),
+        ("uPointLightIndicesClampLimits", ctypes.c_float * 4),
+        ("uPointLightIndicesLevel", ctypes.c_float),
+        ("uModelConsts_spare1", ctypes.c_float),
+        ("uModelConsts_spare2", ctypes.c_float),
+        ("uModelConsts_spare3", ctypes.c_float),
+    ]
+
+
+class FrsUboTerrainConsts(ctypes.Structure):
+    _fields_ = [
+        ("uModelMatrix", (ctypes.c_float * 4) * 4),
+        ("uFade", ctypes.c_float),
+        ("uPointLightIndicesLevel", ctypes.c_float),
+        ("uGridSize", ctypes.c_float),
+        ("uTerrainConsts_Spare1", ctypes.c_float),
+        ("uPointLightIndicesClampLimits", ctypes.c_float * 4),
+        ("uAtlasMeta", ctypes.c_float * 4),
+        ("uStippleTransparencyClipParams", ctypes.c_float * 4),
+    ]
+
+
+class FrsUboWaterShaderConsts(ctypes.Structure):
+    _fields_ = [
+        ("uModelMatrix", (ctypes.c_float * 4) * 4),
+    ]
+
+
+class FrsUboSunlightShadows(ctypes.Structure):
+    _fields_ = [
+        ("uSunlightViewMatrix", (ctypes.c_float * 4) * 4),
+        ("uCascadeFrustumViewDepths", ctypes.c_float * 4),
+        ("uMappingParams", ctypes.c_float * 4),
+        ("uSunlightFadeAttenParams", ctypes.c_float * 4),
+        ("uSunlightProjTexMatScale", (ctypes.c_float * 4) * 4),
+        ("uSunlightProjTexMatOffset", (ctypes.c_float * 4) * 4),
+        ("uSunlightViewProjTexMatrix", ((ctypes.c_float * 4) * 4) * 4),
+        ("uCascadeWorldBoundingSpheres", (ctypes.c_float * 4) * 4),
+        ("uCascadeMinAtlasExtents", (ctypes.c_float * 4) * 4),
+        ("uCascadeMaxAtlasExtents", (ctypes.c_float * 4) * 4),
+        ("uCascadeSplitSelectionFlags", ctypes.c_float * 4),
+        ("uSunlightShadowsDummy", ctypes.c_float * 3),
+        ("uLowShadowQualityDepth", ctypes.c_float),
+    ]
+
+
+UBO_CTYPES_MAP: Dict[str, Any] = {
+    "ViewTransforms": FrsUboViewTransforms,
+    "ModelConsts": FrsUboModelConsts,
+    "TerrainConsts": FrsUboTerrainConsts,
+    "WaterShaderConsts": FrsUboWaterShaderConsts,
+    "SunlightShadows": FrsUboSunlightShadows,
+}
+
+
+def load_c_kernel() -> Optional[ctypes.CDLL]:
+    """Load build/libfreerunescape.frslib via ctypes if compiled."""
+    if not SHLIB_PATH.is_file():
+        return None
+    try:
+        lib = ctypes.CDLL(str(SHLIB_PATH))
+    except OSError:
+        return None
+
+    lib.frs_twin_config_default.argtypes = []
+    lib.frs_twin_config_default.restype = FrsTwinConfig
+
+    lib.frs_cs2_vm_limits_default.argtypes = []
+    lib.frs_cs2_vm_limits_default.restype = FrsCs2VmLimits
+
+    lib.frs_fnv1_32.argtypes = [ctypes.c_char_p]
+    lib.frs_fnv1_32.restype = ctypes.c_uint32
+
+    lib.frs_lua_event_is_global_valid.argtypes = [ctypes.c_int]
+    lib.frs_lua_event_is_global_valid.restype = ctypes.c_int
+
+    lib.frs_lua_event_name.argtypes = [ctypes.c_int]
+    lib.frs_lua_event_name.restype = ctypes.c_char_p
+
+    lib.frs_ge_tax_gp.argtypes = [ctypes.c_int64]
+    lib.frs_ge_tax_gp.restype = ctypes.c_int64
+
+    lib.frs_colmap_create.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+    lib.frs_colmap_create.restype = ctypes.c_void_p
+    lib.frs_colmap_destroy.argtypes = [ctypes.c_void_p]
+    lib.frs_colmap_destroy.restype = None
+    lib.frs_colmap_clear.argtypes = [ctypes.c_void_p]
+    lib.frs_colmap_clear.restype = None
+    lib.frs_colmap_get.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32]
+    lib.frs_colmap_get.restype = ctypes.c_uint32
+    lib.frs_colmap_set.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_uint32]
+    lib.frs_colmap_set.restype = None
+    lib.frs_colmap_add_cardinal_wall.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_char,
+        ctypes.c_int,
+    ]
+    lib.frs_colmap_add_cardinal_wall.restype = ctypes.c_int
+    lib.frs_colmap_set_solid_object.argtypes = [ctypes.c_void_p, ctypes.c_int32, ctypes.c_int32, ctypes.c_int]
+    lib.frs_colmap_set_solid_object.restype = None
+    lib.frs_colmap_can_step_player.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+    ]
+    lib.frs_colmap_can_step_player.restype = ctypes.c_int
+    lib.frs_colmap_can_step_npc.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+    ]
+    lib.frs_colmap_can_step_npc.restype = ctypes.c_int
+    lib.frs_colmap_line_of_sight.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int,
+    ]
+    lib.frs_colmap_line_of_sight.restype = ctypes.c_int
+    lib.frs_colmap_line_of_walk.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+    ]
+    lib.frs_colmap_line_of_walk.restype = ctypes.c_int
+    lib.frs_colmap_bfs_path.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int,
+        ctypes.c_int,
+        ctypes.c_int32,
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.POINTER(ctypes.c_int32),
+        ctypes.c_int32,
+    ]
+    lib.frs_colmap_bfs_path.restype = ctypes.c_int32
+
+    lib.frs_varstore_create.argtypes = [ctypes.c_uint32, ctypes.c_uint32]
+    lib.frs_varstore_create.restype = ctypes.c_void_p
+    lib.frs_varstore_destroy.argtypes = [ctypes.c_void_p]
+    lib.frs_varstore_destroy.restype = None
+    lib.frs_varstore_define_varbit.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_uint8,
+        ctypes.c_uint8,
+    ]
+    lib.frs_varstore_define_varbit.restype = ctypes.c_int
+    lib.frs_varstore_get_varp.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_int32)]
+    lib.frs_varstore_get_varp.restype = ctypes.c_int
+    lib.frs_varstore_set_varp.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int32]
+    lib.frs_varstore_set_varp.restype = ctypes.c_int
+    lib.frs_varstore_get_varbit.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32)]
+    lib.frs_varstore_get_varbit.restype = ctypes.c_int
+    lib.frs_varstore_set_varbit.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
+    lib.frs_varstore_set_varbit.restype = ctypes.c_int
+
+    lib.frs_world_create.argtypes = [ctypes.POINTER(FrsTwinConfig)]
+    lib.frs_world_create.restype = ctypes.c_void_p
+    lib.frs_world_destroy.argtypes = [ctypes.c_void_p]
+    lib.frs_world_destroy.restype = None
+    lib.frs_world_colmap.argtypes = [ctypes.c_void_p]
+    lib.frs_world_colmap.restype = ctypes.c_void_p
+    lib.frs_world_varstore.argtypes = [ctypes.c_void_p]
+    lib.frs_world_varstore.restype = ctypes.c_void_p
+    lib.frs_world_add_agent.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(FrsAgentState),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    lib.frs_world_add_agent.restype = ctypes.c_int
+    lib.frs_world_add_npc.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(FrsNpcSpec),
+        FrsCoord,
+        ctypes.c_int,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    lib.frs_world_add_npc.restype = ctypes.c_int
+    lib.frs_world_agent_walk_to.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_int32,
+        ctypes.c_int32,
+        ctypes.c_int,
+    ]
+    lib.frs_world_agent_walk_to.restype = ctypes.c_int
+    lib.frs_world_agent_attack_npc.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.c_uint32]
+    lib.frs_world_agent_attack_npc.restype = ctypes.c_int
+    lib.frs_world_step_tick.argtypes = [ctypes.c_void_p]
+    lib.frs_world_step_tick.restype = ctypes.c_int
+    lib.frs_world_get_tick_state.argtypes = [ctypes.c_void_p, ctypes.POINTER(FrsTickState)]
+    lib.frs_world_get_tick_state.restype = ctypes.c_int
+    lib.frs_world_get_agent.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(FrsAgentState)]
+    lib.frs_world_get_agent.restype = ctypes.c_int
+    lib.frs_world_get_npc.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(FrsNpcState)]
+    lib.frs_world_get_npc.restype = ctypes.c_int
+    lib.frs_world_event_count.argtypes = [ctypes.c_void_p]
+    lib.frs_world_event_count.restype = ctypes.c_uint32
+    lib.frs_world_get_event.argtypes = [ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(FrsTickEvent)]
+    lib.frs_world_get_event.restype = ctypes.c_int
+    return lib
+
+
+# =============================================================================
+# Verdict Validation (REWARD-SCHEMA.json)
+# =============================================================================
+
+
+def validate_verdict(verdict: Any) -> List[str]:
+    """Validate a verdict object against twin/REWARD-SCHEMA.json (freerunescape.twin.v1)."""
+    errors: List[str] = []
+    if not isinstance(verdict, dict):
+        return ["verdict must be a JSON object"]
+
+    for key in REQUIRED_VERDICT_KEYS:
+        if key not in verdict:
+            errors.append(f"missing required key: {key}")
+
+    if verdict.get("schema_version") != SCHEMA_VERSION:
+        errors.append(f"invalid schema_version: {verdict.get('schema_version')!r}")
+    if verdict.get("domain") not in VALID_DOMAINS:
+        errors.append(f"invalid domain: {verdict.get('domain')!r}")
+    if verdict.get("target") not in VALID_TARGETS:
+        errors.append(f"invalid target: {verdict.get('target')!r}")
+
+    wl = verdict.get("workload")
+    if not isinstance(wl, str) or not wl:
+        errors.append("workload must be a non-empty string")
+    if not isinstance(verdict.get("mock_mode"), bool):
+        errors.append("mock_mode must be boolean")
+    if not isinstance(verdict.get("pass"), bool):
+        errors.append("pass must be boolean")
+
+    reward = verdict.get("reward")
+    if not isinstance(reward, (int, float)) or isinstance(reward, bool) or not math.isfinite(float(reward)):
+        errors.append("reward must be a finite number")
+    elif not (-1.0 <= float(reward) <= 1.0):
+        errors.append(f"reward out of [-1.0, 1.0]: {reward}")
+
+    eval_ms = verdict.get("eval_ms")
+    if (
+        not isinstance(eval_ms, (int, float))
+        or isinstance(eval_ms, bool)
+        or not math.isfinite(float(eval_ms))
+        or float(eval_ms) < 0.0
+    ):
+        errors.append(f"eval_ms must be non-negative finite number: {eval_ms!r}")
+
+    fr = verdict.get("fault_reason")
+    if fr is not None and not isinstance(fr, str):
+        errors.append("fault_reason must be string or null")
+    if verdict.get("pass") is True and fr is not None:
+        errors.append("passing verdict must have fault_reason == null")
+    if verdict.get("pass") is False and (not isinstance(fr, str) or not fr):
+        errors.append("failing verdict must provide non-empty fault_reason")
+
+    if not isinstance(verdict.get("checks"), dict):
+        errors.append("checks must be an object")
+
+    diags = verdict.get("diagnostics")
+    if diags is not None:
+        if not isinstance(diags, list):
+            errors.append("diagnostics must be an array")
+        else:
+            for idx, d in enumerate(diags):
+                if not isinstance(d, dict):
+                    errors.append(f"diagnostics[{idx}] must be an object")
+                    continue
+                for dk in ("code", "severity", "message"):
+                    if dk not in d or not isinstance(d[dk], str):
+                        errors.append(f"diagnostics[{idx}].{dk} must be a string")
+                if d.get("severity") not in {"error", "warning", "info"}:
+                    errors.append(f"diagnostics[{idx}].severity invalid: {d.get('severity')!r}")
+
+    return errors
+
+
+# =============================================================================
+# Pure-Python Reference Helpers (FNV-1 32-bit, GE Tax, SplitMix64, Fallback Sim)
+# =============================================================================
+
+
+def py_fnv1_32(text: str) -> int:
+    """FNV-1 32-bit hash: h = (h * 0x01000193) ^ byte."""
+    h = 0x811C9DC5
+    for b in text.encode("utf-8"):
+        h = ((h * 0x01000193) & 0xFFFFFFFF) ^ b
+    return h
+
+
+def py_ge_tax_gp(unit_price_gp: int) -> int:
+    """OSRS Grand Exchange 2% tax floor, exempt < 50 gp, capped at 5,000,000 gp."""
+    if unit_price_gp < 50:
+        return 0
+    tax = (unit_price_gp * 2) // 100
+    return min(tax, 5_000_000)
+
+
+def _splitmix64(state: int) -> Tuple[int, int]:
+    state = (state + 0x9E3779B97F4A7C15) & 0xFFFFFFFFFFFFFFFF
+    z = state
+    z = ((z ^ (z >> 30)) * 0xBF58476D1CE4E5B9) & 0xFFFFFFFFFFFFFFFF
+    z = ((z ^ (z >> 27)) * 0x94D049BB133111EB) & 0xFFFFFFFFFFFFFFFF
+    z = z ^ (z >> 31)
+    return state, z
+
+
+def _pseudonymize_player(name: str) -> str:
+    digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:12]
+    return f"player_{digest}"
+
+
+def _sim_iso_timestamp(sim_time_ms: int) -> str:
+    ts = TRACE_EPOCH_UTC + dt.timedelta(milliseconds=sim_time_ms)
+    return ts.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def _level_from_xp(xp: float) -> int:
+    """Standard OSRS XP table level lookup (levels 1..99)."""
+    acc = 0.0
+    for lvl in range(1, 99):
+        acc += math.floor(lvl + 300.0 * (2.0 ** (lvl / 7.0)))
+        if xp < math.floor(acc / 4.0):
+            return lvl
+    return 99
+
+
+# =============================================================================
+# Subcommand: hal-check
+# =============================================================================
+
+
+def run_hal_check(lib: Optional[ctypes.CDLL]) -> Dict[str, Any]:
+    """Validate 0xC0 deferred render functor, 5 core std140 UBOs, FNV-1 hashes & spec consistency."""
+    t0 = time.perf_counter()
+    diagnostics: List[Dict[str, Any]] = []
+    checks: Dict[str, Any] = {}
+
+    # 1. Verify 0xC0 functor ctypes layout
+    functor_size = ctypes.sizeof(FrsRt7Functor)
+    functor_offsets = {
+        "invoke": FrsRt7Functor.invoke.offset,
+        "payload": FrsRt7Functor.payload.offset,
+        "move_construct": FrsRt7Functor.move_construct.offset,
+        "destroy": FrsRt7Functor.destroy.offset,
+    }
+    functor_ok = (
+        functor_size == 0xC0
+        and functor_offsets == {"invoke": 0x00, "payload": 0x10, "move_construct": 0xB0, "destroy": 0xB8}
+    )
+    checks["rt7_functor_0xc0"] = {
+        "pass": functor_ok,
+        "size_bytes": functor_size,
+        "expected_bytes": 0xC0,
+        "alignment": 16,
+        "offsets": functor_offsets,
+    }
+    if not functor_ok:
+        diagnostics.append(
+            {
+                "code": "FUNCTOR_LAYOUT_MISMATCH",
+                "severity": "error",
+                "field": "frs_rt7_functor_t",
+                "message": f"Expected 192 B functor with offsets 0x00/0x10/0xB0/0xB8, got {functor_size} B {functor_offsets}",
+            }
+        )
+
+    # 2. Verify all 5 core std140 UBO structs + FNV-1 32-bit hashes
+    ubo_results: Dict[str, Any] = {}
+    all_ubos_ok = True
+    c_hash_verified = lib is not None
+
+    for name, expected_size, expected_align, expected_hash in CORE_UBOS:
+        ctype_cls = UBO_CTYPES_MAP[name]
+        actual_size = ctypes.sizeof(ctype_cls)
+        py_hash = py_fnv1_32(name)
+        c_hash: Optional[int] = int(lib.frs_fnv1_32(name.encode("utf-8"))) if lib is not None else None
+        hash_ok = (py_hash == expected_hash) and (c_hash is None or c_hash == expected_hash)
+        size_ok = actual_size == expected_size and (actual_size % expected_align == 0)
+        ok = hash_ok and size_ok
+        if not ok:
+            all_ubos_ok = False
+            diagnostics.append(
+                {
+                    "code": "UBO_MISMATCH",
+                    "severity": "error",
+                    "field": name,
+                    "message": (
+                        f"{name}: size={actual_size} (exp {expected_size}), "
+                        f"py_hash=0x{py_hash:08X}, c_hash={hex(c_hash) if c_hash is not None else 'N/A'} "
+                        f"(exp 0x{expected_hash:08X})"
+                    ),
+                }
+            )
+        ubo_results[name] = {
+            "pass": ok,
+            "size_bytes": actual_size,
+            "expected_bytes": expected_size,
+            "std140_align": expected_align,
+            "fnv1_hash_hex": f"0x{py_hash:08X}",
+            "c_fnv1_hash_hex": f"0x{c_hash:08X}" if c_hash is not None else None,
+        }
+
+    checks["core_5_ubos"] = ubo_results
+    checks["c_shlib_loaded"] = c_hash_verified
+
+    # 3. Verify spec/runetek7-ubos.json & spec/runetek7-functors.json consistency when present
+    spec_ubos_path = SPEC_DIR / "runetek7-ubos.json"
+    spec_functors_path = SPEC_DIR / "runetek7-functors.json"
+    spec_ok = True
+    spec_detail: Dict[str, Any] = {
+        "runetek7_ubos_present": spec_ubos_path.is_file(),
+        "runetek7_functors_present": spec_functors_path.is_file(),
+    }
+
+    if spec_ubos_path.is_file():
+        try:
+            ubo_doc = json.loads(spec_ubos_path.read_text(encoding="utf-8"))
+            ubos_raw = ubo_doc.get("ubos", [])
+            by_name: Dict[str, Dict[str, Any]] = {}
+            if isinstance(ubos_raw, list):
+                for entry in ubos_raw:
+                    if isinstance(entry, dict) and "name" in entry:
+                        by_name[str(entry["name"])] = entry
+            elif isinstance(ubos_raw, dict):
+                by_name = {str(k): v for k, v in ubos_raw.items() if isinstance(v, dict)}
+
+            matched = 0
+            for name, expected_size, expected_align, expected_hash in CORE_UBOS:
+                entry = by_name.get(name)
+                if entry is None:
+                    spec_ok = False
+                    diagnostics.append(
+                        {
+                            "code": "SPEC_UBO_MISSING",
+                            "severity": "error",
+                            "field": name,
+                            "message": f"spec/runetek7-ubos.json missing core UBO {name}",
+                        }
+                    )
+                    continue
+                spec_size = entry.get("std140_size_bytes", entry.get("size_bytes"))
+                spec_align = entry.get("std140_align_bytes", entry.get("alignment", 16))
+                spec_hash_raw = entry.get("name_hash_hex", entry.get("fnv1_hash_hex", entry.get("hash_hex")))
+                spec_hash = int(str(spec_hash_raw), 16) if spec_hash_raw is not None else None
+                if spec_size != expected_size or spec_align != expected_align or (
+                    spec_hash is not None and spec_hash != expected_hash
+                ):
+                    spec_ok = False
+                    diagnostics.append(
+                        {
+                            "code": "SPEC_UBO_DRIFT",
+                            "severity": "error",
+                            "field": name,
+                            "message": (
+                                f"spec/runetek7-ubos.json drift on {name}: size={spec_size} align={spec_align} "
+                                f"hash={spec_hash_raw}"
+                            ),
+                        }
+                    )
+                else:
+                    matched += 1
+            spec_detail["ubos_matched"] = matched
+        except Exception as exc:
+            spec_ok = False
+            diagnostics.append(
+                {
+                    "code": "SPEC_UBO_PARSE_ERR",
+                    "severity": "error",
+                    "field": "spec/runetek7-ubos.json",
+                    "message": str(exc),
+                }
+            )
+
+    if spec_functors_path.is_file():
+        try:
+            fn_doc = json.loads(spec_functors_path.read_text(encoding="utf-8"))
+            abi = fn_doc.get("functor_abi", {})
+            if abi.get("size_bytes") != 192 or abi.get("alignment") != 16:
+                spec_ok = False
+                diagnostics.append(
+                    {
+                        "code": "SPEC_FUNCTOR_DRIFT",
+                        "severity": "error",
+                        "field": "spec/runetek7-functors.json",
+                        "message": f"Unexpected functor_abi in spec: {abi}",
+                    }
+                )
+            else:
+                spec_detail["functor_spec_verified"] = True
+        except Exception as exc:
+            spec_ok = False
+            diagnostics.append(
+                {
+                    "code": "SPEC_FUNCTOR_PARSE_ERR",
+                    "severity": "error",
+                    "field": "spec/runetek7-functors.json",
+                    "message": str(exc),
+                }
+            )
+
+    checks["spec_consistency"] = {"pass": spec_ok, **spec_detail}
+
+    passed = functor_ok and all_ubos_ok and spec_ok
+    fault_reason = None if passed else "; ".join(d["message"] for d in diagnostics)
+    eval_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "domain": "hal-check",
+        "target": "c11-kernel" if c_hash_verified else "host-mock",
+        "workload": "runetek7-functor-and-5-core-ubos",
+        "mock_mode": True,
+        "pass": passed,
+        "reward": 1.0 if passed else -0.8,
+        "fault_reason": fault_reason,
+        "eval_ms": eval_ms,
+        "checks": checks,
+        "metrics": {
+            "functor_bytes": functor_size,
+            "core_ubos_verified": sum(1 for u in ubo_results.values() if u["pass"]),
+            "core_ubos_total": len(CORE_UBOS),
+            "c_shlib_active": c_hash_verified,
+        },
+        "diagnostics": diagnostics,
+    }
+
+
+# =============================================================================
+# Subcommand: emit-trace
+# =============================================================================
+
+
+def _run_sim_for_trace(
+    lib: Optional[ctypes.CDLL],
+    *,
+    ticks: int,
+    seed: int,
+    player_name: str,
+) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]], Dict[str, Any], str]:
+    """Run deterministic 600 ms simulation and produce observer, Dink, and WikiSync artifacts."""
+    pseudo_player = _pseudonymize_player(player_name)
+    observer_records: List[Dict[str, Any]] = []
+    dink_records: List[Dict[str, Any]] = []
+    varps: Dict[str, int] = {}
+    varbits: Dict[str, int] = {}
+
+    # Track level-ups & quest completion for Dink + WikiSync parity
+    prev_atk_lvl = 10
+    prev_hp_lvl = 15
+    quest_finished_emitted = False
+
+    if lib is not None:
+        backend = "c11_ctypes"
+        cfg = lib.frs_twin_config_default()
+        cfg.seed = seed
+        cfg.map_width = 16
+        cfg.map_height = 16
+        cfg.enable_npc_wander = 0
+
+        world = lib.frs_world_create(ctypes.byref(cfg))
+        if not world:
+            raise RuntimeError("frs_world_create returned NULL")
+        try:
+            colmap = lib.frs_world_colmap(world)
+            varstore = lib.frs_world_varstore(world)
+
+            # Place a clean Lumbridge-style fence on x=4, y=1..3 (gate open at y=4)
+            for fy in (1, 2, 3):
+                lib.frs_colmap_add_cardinal_wall(colmap, 4, fy, b"E", 1)
+
+            # Define clean-room varbits: kill_count (varbit 4000, varp 100 [0..7]), quest_stage (varbit 4001, varp 100 [8..11])
+            lib.frs_varstore_define_varbit(varstore, 4000, 100, 0, 7)
+            lib.frs_varstore_define_varbit(varstore, 4001, 100, 8, 11)
+            lib.frs_varstore_set_varbit(varstore, 4001, 1)  # IN_PROGRESS
+
+            init_agent = FrsAgentState()
+            init_agent.pos = FrsCoord(2, 2, 0)
+            init_agent.attack_lvl = 10
+            init_agent.strength_lvl = 15
+            init_agent.defence_lvl = 10
+            init_agent.hitpoints_lvl = 15
+            init_agent.style = 0  # FRS_STYLE_ACCURATE
+            init_agent.weapon = FrsWeaponSpec(15, 14, 4, 1)
+            init_agent.running = 1
+            init_agent.target_npc_id = -1
+            init_agent.xp_attack = 1154.0
+            init_agent.xp_strength = 2411.0
+            init_agent.xp_defence = 1154.0
+            init_agent.xp_hitpoints = 2411.0
+
+            agent_id = ctypes.c_uint32(0)
+            if lib.frs_world_add_agent(world, ctypes.byref(init_agent), ctypes.byref(agent_id)) != 0:
+                raise RuntimeError("frs_world_add_agent failed")
+
+            chicken_spec = FrsNpcSpec(
+                npc_type_id=2692,
+                combat_level=1,
+                max_hp=3,
+                def_level=1,
+                def_bonus=-42,
+                respawn_ticks=4,
+                death_ticks=2,
+            )
+            npc_id = ctypes.c_uint32(0)
+            if (
+                lib.frs_world_add_npc(
+                    world, ctypes.byref(chicken_spec), FrsCoord(6, 2, 0), 0, 0, 0, 0, 0, ctypes.byref(npc_id)
+                )
+                != 0
+            ):
+                raise RuntimeError("frs_world_add_npc failed")
+
+            # Walk around fence gate to (5, 2), then attack chicken at (6, 2)
+            lib.frs_world_agent_walk_to(world, agent_id.value, 5, 2, 1)
+            engaged = False
+
+            for _ in range(ticks):
+                if lib.frs_world_step_tick(world) != 0:
+                    raise RuntimeError("frs_world_step_tick failed")
+                tstate = FrsTickState()
+                lib.frs_world_get_tick_state(world, ctypes.byref(tstate))
+                ag = FrsAgentState()
+                lib.frs_world_get_agent(world, agent_id.value, ctypes.byref(ag))
+                npc = FrsNpcState()
+                lib.frs_world_get_npc(world, npc_id.value, ctypes.byref(npc))
+
+                if not engaged and ag.pos.x == 5 and ag.pos.y == 2:
+                    lib.frs_world_agent_attack_npc(world, agent_id.value, npc_id.value)
+                    engaged = True
+                elif engaged and npc.alive == 1 and ag.target_npc_id < 0:
+                    lib.frs_world_agent_attack_npc(world, agent_id.value, npc_id.value)
+
+                ev_count = lib.frs_world_event_count(world)
+                tick_events: List[Dict[str, Any]] = []
+                iso_ts = _sim_iso_timestamp(int(tstate.sim_time_ms))
+
+                for ei in range(ev_count):
+                    ev = FrsTickEvent()
+                    lib.frs_world_get_event(world, ei, ctypes.byref(ev))
+                    ev_name = EVT_TYPE_NAMES.get(int(ev.type), f"EVT_{ev.type}")
+                    ev_dict = {
+                        "type": ev_name,
+                        "tick": int(ev.tick),
+                        "actor_id": int(ev.actor_id),
+                        "target_id": int(ev.target_id),
+                        "x": int(ev.x),
+                        "y": int(ev.y),
+                        "value_a": int(ev.value_a),
+                        "value_b": int(ev.value_b),
+                        "xp_primary": round(float(ev.xp_primary), 4),
+                        "xp_hitpoints": round(float(ev.xp_hitpoints), 4),
+                    }
+                    tick_events.append(ev_dict)
+
+                    if ev.type == FRS_EVT_NPC_DEATH:
+                        lib.frs_varstore_set_varbit(varstore, 4000, min(255, int(ag.kills)))
+                        dink_records.append(
+                            {
+                                "schema_version": DINK_SCHEMA_VERSION,
+                                "type": "KILL",
+                                "playerName": pseudo_player,
+                                "extra": {
+                                    "npcName": "Chicken",
+                                    "npcId": int(npc.spec.npc_type_id),
+                                    "killCount": int(ag.kills),
+                                    "tick": int(tstate.tick),
+                                },
+                                "received_at": iso_ts,
+                            }
+                        )
+                        dink_records.append(
+                            {
+                                "schema_version": DINK_SCHEMA_VERSION,
+                                "type": "LOOT",
+                                "playerName": pseudo_player,
+                                "extra": {
+                                    "source": "Chicken",
+                                    "category": "NPC",
+                                    "items": [
+                                        {"id": 526, "name": "Bones", "quantity": 1, "priceEach": 45},
+                                        {"id": 314, "name": "Feather", "quantity": 10, "priceEach": 3},
+                                        {"id": 2138, "name": "Raw chicken", "quantity": 1, "priceEach": 55},
+                                    ],
+                                    "tick": int(tstate.tick),
+                                },
+                                "received_at": iso_ts,
+                            }
+                        )
+                        if not quest_finished_emitted and ag.kills >= 1:
+                            quest_finished_emitted = True
+                            lib.frs_varstore_set_varbit(varstore, 4001, 2)  # FINISHED
+                            dink_records.append(
+                                {
+                                    "schema_version": DINK_SCHEMA_VERSION,
+                                    "type": "QUEST",
+                                    "playerName": pseudo_player,
+                                    "extra": {
+                                        "questName": "Cook's Assistant",
+                                        "completedQuests": 1,
+                                        "questPoints": 1,
+                                        "tick": int(tstate.tick),
+                                    },
+                                    "received_at": iso_ts,
+                                }
+                            )
+
+                cur_atk_lvl = max(10, _level_from_xp(float(ag.xp_attack)))
+                cur_hp_lvl = max(15, _level_from_xp(float(ag.xp_hitpoints)))
+                if cur_atk_lvl > prev_atk_lvl:
+                    prev_atk_lvl = cur_atk_lvl
+                    dink_records.append(
+                        {
+                            "schema_version": DINK_SCHEMA_VERSION,
+                            "type": "LEVEL",
+                            "playerName": pseudo_player,
+                            "extra": {
+                                "levelledSkills": {"Attack": cur_atk_lvl},
+                                "allSkills": {"Attack": cur_atk_lvl, "Hitpoints": cur_hp_lvl},
+                                "tick": int(tstate.tick),
+                            },
+                            "received_at": iso_ts,
+                        }
+                    )
+
+                observer_records.append(
+                    {
+                        "schema_version": OBSERVER_SCHEMA_VERSION,
+                        "tick": int(tstate.tick),
+                        "sim_time_ms": int(tstate.sim_time_ms),
+                        "player": {
+                            "id": int(ag.agent_id),
+                            "name": pseudo_player,
+                            "x": int(ag.pos.x),
+                            "y": int(ag.pos.y),
+                            "plane": int(ag.pos.plane),
+                            "running": bool(ag.running),
+                            "kills": int(ag.kills),
+                            "xp": {
+                                "Attack": round(float(ag.xp_attack), 2),
+                                "Strength": round(float(ag.xp_strength), 2),
+                                "Defence": round(float(ag.xp_defence), 2),
+                                "Hitpoints": round(float(ag.xp_hitpoints), 2),
+                            },
+                        },
+                        "npcs": [
+                            {
+                                "id": int(npc.npc_id),
+                                "type_id": int(npc.spec.npc_type_id),
+                                "x": int(npc.pos.x),
+                                "y": int(npc.pos.y),
+                                "plane": int(npc.pos.plane),
+                                "hp": int(npc.hp),
+                                "max_hp": int(npc.spec.max_hp),
+                                "alive": bool(npc.alive),
+                            }
+                        ],
+                        "events": tick_events,
+                    }
+                )
+
+            # Read final varbits/varps
+            v100 = ctypes.c_int32(0)
+            lib.frs_varstore_get_varp(varstore, 100, ctypes.byref(v100))
+            varps["100"] = int(v100.value)
+            for vb_id in (4000, 4001):
+                vb_val = ctypes.c_uint32(0)
+                lib.frs_varstore_get_varbit(varstore, vb_id, ctypes.byref(vb_val))
+                varbits[str(vb_id)] = int(vb_val.value)
+
+            final_ag = FrsAgentState()
+            lib.frs_world_get_agent(world, agent_id.value, ctypes.byref(final_ag))
+            final_ts = _sim_iso_timestamp(ticks * FRS_TICK_MS)
+            wikisync_snapshot = {
+                "schema_version": WIKISYNC_SCHEMA_VERSION,
+                "username": pseudo_player,
+                "levels": {
+                    "Attack": max(10, _level_from_xp(float(final_ag.xp_attack))),
+                    "Strength": max(15, _level_from_xp(float(final_ag.xp_strength))),
+                    "Defence": max(10, _level_from_xp(float(final_ag.xp_defence))),
+                    "Hitpoints": max(15, _level_from_xp(float(final_ag.xp_hitpoints))),
+                    "Ranged": 1,
+                    "Prayer": 1,
+                    "Magic": 1,
+                },
+                "quests": {
+                    "Cook's Assistant": "FINISHED" if quest_finished_emitted else "IN_PROGRESS",
+                    "Sheep Shearer": "IN_PROGRESS",
+                },
+                "varbits": varbits,
+                "varps": varps,
+                "timestamp": final_ts,
+            }
+        finally:
+            lib.frs_world_destroy(world)
+    else:
+        # Pure-Python deterministic fallback (matches C11 SplitMix64 & 600 ms XP-before-hitsplat semantics)
+        backend = "python_fallback"
+        rng = seed & 0xFFFFFFFFFFFFFFFF
+        px, py = 2, 2
+        walk_route = [(3, 3), (4, 4), (5, 3), (5, 2)]
+        route_idx = 0
+        npc_hp = 3
+        npc_alive = True
+        respawn_at = -1
+        cooldown = 0
+        pending_hitsplats: List[Tuple[int, int, int]] = []  # (apply_tick, dmg, landed)
+        xp_atk = 1154.0
+        xp_str = 2411.0
+        xp_def = 1154.0
+        xp_hp = 2411.0
+        kills = 0
+
+        for tick in range(1, ticks + 1):
+            sim_time_ms = tick * FRS_TICK_MS
+            iso_ts = _sim_iso_timestamp(sim_time_ms)
+            tick_events = []
+
+            if not npc_alive and tick >= respawn_at:
+                npc_alive = True
+                npc_hp = 3
+                tick_events.append(
+                    {
+                        "type": "NPC_RESPAWN",
+                        "tick": tick,
+                        "actor_id": 0,
+                        "target_id": 0,
+                        "x": 6,
+                        "y": 2,
+                        "value_a": 3,
+                        "value_b": 0,
+                        "xp_primary": 0.0,
+                        "xp_hitpoints": 0.0,
+                    }
+                )
+
+            if route_idx < len(walk_route):
+                px, py = walk_route[route_idx]
+                route_idx += 1
+                tick_events.append(
+                    {
+                        "type": "MOVE",
+                        "tick": tick,
+                        "actor_id": 0,
+                        "target_id": 0,
+                        "x": px,
+                        "y": py,
+                        "value_a": 0,
+                        "value_b": 0,
+                        "xp_primary": 0.0,
+                        "xp_hitpoints": 0.0,
+                    }
+                )
+
+            # Apply due hitsplats (from previous tick T-1)
+            remaining: List[Tuple[int, int, int]] = []
+            for due_tick, dmg, landed in pending_hitsplats:
+                if due_tick == tick:
+                    tick_events.append(
+                        {
+                            "type": "HITSPLAT",
+                            "tick": tick,
+                            "actor_id": 0,
+                            "target_id": 0,
+                            "x": 6,
+                            "y": 2,
+                            "value_a": dmg,
+                            "value_b": landed,
+                            "xp_primary": 0.0,
+                            "xp_hitpoints": 0.0,
+                        }
+                    )
+                    if npc_alive and dmg > 0:
+                        npc_hp = max(0, npc_hp - dmg)
+                        if npc_hp == 0:
+                            npc_alive = False
+                            kills += 1
+                            respawn_at = tick + 6
+                            tick_events.append(
+                                {
+                                    "type": "NPC_DEATH",
+                                    "tick": tick,
+                                    "actor_id": 0,
+                                    "target_id": 0,
+                                    "x": 6,
+                                    "y": 2,
+                                    "value_a": kills,
+                                    "value_b": 0,
+                                    "xp_primary": 0.0,
+                                    "xp_hitpoints": 0.0,
+                                }
+                            )
+                            dink_records.append(
+                                {
+                                    "schema_version": DINK_SCHEMA_VERSION,
+                                    "type": "KILL",
+                                    "playerName": pseudo_player,
+                                    "extra": {"npcName": "Chicken", "npcId": 2692, "killCount": kills, "tick": tick},
+                                    "received_at": iso_ts,
+                                }
+                            )
+                            dink_records.append(
+                                {
+                                    "schema_version": DINK_SCHEMA_VERSION,
+                                    "type": "LOOT",
+                                    "playerName": pseudo_player,
+                                    "extra": {
+                                        "source": "Chicken",
+                                        "category": "NPC",
+                                        "items": [
+                                            {"id": 526, "name": "Bones", "quantity": 1, "priceEach": 45},
+                                            {"id": 314, "name": "Feather", "quantity": 10, "priceEach": 3},
+                                            {"id": 2138, "name": "Raw chicken", "quantity": 1, "priceEach": 55},
+                                        ],
+                                        "tick": tick,
+                                    },
+                                    "received_at": iso_ts,
+                                }
+                            )
+                            if not quest_finished_emitted:
+                                quest_finished_emitted = True
+                                dink_records.append(
+                                    {
+                                        "schema_version": DINK_SCHEMA_VERSION,
+                                        "type": "QUEST",
+                                        "playerName": pseudo_player,
+                                        "extra": {
+                                            "questName": "Cook's Assistant",
+                                            "completedQuests": 1,
+                                            "questPoints": 1,
+                                            "tick": tick,
+                                        },
+                                        "received_at": iso_ts,
+                                    }
+                                )
+                else:
+                    remaining.append((due_tick, dmg, landed))
+            pending_hitsplats = remaining
+
+            if cooldown > 0:
+                cooldown -= 1
+
+            # Attack swing (XP emitted on tick T, hitsplat scheduled for tick T+1)
+            if route_idx >= len(walk_route) and npc_alive and cooldown == 0:
+                rng, r1 = _splitmix64(rng)
+                hit = (r1 % 100) < 85
+                dmg = 0
+                if hit:
+                    rng, r2 = _splitmix64(rng)
+                    dmg = min(npc_hp, 1 + int(r2 % 3))
+                cooldown = 4
+                tick_events.append(
+                    {
+                        "type": "ATTACK_SWING",
+                        "tick": tick,
+                        "actor_id": 0,
+                        "target_id": 0,
+                        "x": 6,
+                        "y": 2,
+                        "value_a": 1 if hit else 0,
+                        "value_b": dmg,
+                        "xp_primary": 0.0,
+                        "xp_hitpoints": 0.0,
+                    }
+                )
+                if dmg > 0:
+                    xp_p = 4.0 * dmg
+                    xp_h = (4.0 * dmg) / 3.0
+                    xp_atk += xp_p
+                    xp_hp += xp_h
+                    tick_events.append(
+                        {
+                            "type": "XP_DROP",
+                            "tick": tick,
+                            "actor_id": 0,
+                            "target_id": 0,
+                            "x": px,
+                            "y": py,
+                            "value_a": dmg,
+                            "value_b": 0,
+                            "xp_primary": round(xp_p, 4),
+                            "xp_hitpoints": round(xp_h, 4),
+                        }
+                    )
+                pending_hitsplats.append((tick + 1, dmg, 1 if hit else 0))
+
+            observer_records.append(
+                {
+                    "schema_version": OBSERVER_SCHEMA_VERSION,
+                    "tick": tick,
+                    "sim_time_ms": sim_time_ms,
+                    "player": {
+                        "id": 0,
+                        "name": pseudo_player,
+                        "x": px,
+                        "y": py,
+                        "plane": 0,
+                        "running": True,
+                        "kills": kills,
+                        "xp": {
+                            "Attack": round(xp_atk, 2),
+                            "Strength": round(xp_str, 2),
+                            "Defence": round(xp_def, 2),
+                            "Hitpoints": round(xp_hp, 2),
+                        },
+                    },
+                    "npcs": [
+                        {
+                            "id": 0,
+                            "type_id": 2692,
+                            "x": 6,
+                            "y": 2,
+                            "plane": 0,
+                            "hp": npc_hp,
+                            "max_hp": 3,
+                            "alive": npc_alive,
+                        }
+                    ],
+                    "events": tick_events,
+                }
+            )
+
+        quest_stage = 2 if quest_finished_emitted else 1
+        varbits = {"4000": min(255, kills), "4001": quest_stage}
+        varps = {"100": (quest_stage << 8) | min(255, kills)}
+        wikisync_snapshot = {
+            "schema_version": WIKISYNC_SCHEMA_VERSION,
+            "username": pseudo_player,
+            "levels": {
+                "Attack": max(10, _level_from_xp(xp_atk)),
+                "Strength": max(15, _level_from_xp(xp_str)),
+                "Defence": max(10, _level_from_xp(xp_def)),
+                "Hitpoints": max(15, _level_from_xp(xp_hp)),
+                "Ranged": 1,
+                "Prayer": 1,
+                "Magic": 1,
+            },
+            "quests": {
+                "Cook's Assistant": "FINISHED" if quest_finished_emitted else "IN_PROGRESS",
+                "Sheep Shearer": "IN_PROGRESS",
+            },
+            "varbits": varbits,
+            "varps": varps,
+            "timestamp": _sim_iso_timestamp(ticks * FRS_TICK_MS),
+        }
+
+    return observer_records, dink_records, wikisync_snapshot, backend
+
+
+def run_emit_trace(
+    lib: Optional[ctypes.CDLL],
+    *,
+    ticks: int,
+    out_dir: Path,
+    seed: int,
+    player_name: str,
+) -> Dict[str, Any]:
+    """Run simulated ticks and write Dink JSONL, WikiSync JSON, and observer_trace.jsonl."""
+    t0 = time.perf_counter()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    observer_records, dink_records, wikisync_snapshot, backend = _run_sim_for_trace(
+        lib, ticks=ticks, seed=seed, player_name=player_name
+    )
+
+    dink_path = out_dir / "dink_events.jsonl"
+    wikisync_path = out_dir / "wikisync_snapshot.json"
+    observer_path = out_dir / "observer_trace.jsonl"
+
+    with dink_path.open("w", encoding="utf-8") as fh:
+        for rec in dink_records:
+            fh.write(json.dumps(rec, separators=(",", ":")) + "\n")
+
+    wikisync_path.write_text(json.dumps(wikisync_snapshot, indent=2) + "\n", encoding="utf-8")
+
+    with observer_path.open("w", encoding="utf-8") as fh:
+        for rec in observer_records:
+            fh.write(json.dumps(rec, separators=(",", ":")) + "\n")
+
+    eval_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "domain": "emit-trace",
+        "target": "c11-kernel" if backend == "c11_ctypes" else "python-fallback",
+        "workload": f"emit-trace-{ticks}t-seed{seed}",
+        "mock_mode": True,
+        "pass": True,
+        "reward": 1.0,
+        "fault_reason": None,
+        "eval_ms": eval_ms,
+        "checks": {
+            "dink_events_written": dink_path.is_file(),
+            "wikisync_snapshot_written": wikisync_path.is_file(),
+            "observer_trace_written": observer_path.is_file(),
+            "backend": backend,
+        },
+        "metrics": {
+            "ticks": ticks,
+            "seed": seed,
+            "dink_event_count": len(dink_records),
+            "observer_record_count": len(observer_records),
+            "out_dir": str(out_dir),
+            "files": {
+                "dink_events": str(dink_path),
+                "wikisync_snapshot": str(wikisync_path),
+                "observer_trace": str(observer_path),
+            },
+        },
+    }
+
+
+def _validate_trace_dir(out_dir: Path, expected_ticks: int) -> Tuple[bool, Dict[str, Any], List[str]]:
+    """Validate emitted Dink JSONL, WikiSync JSON, and observer_trace.jsonl parity."""
+    errors: List[str] = []
+    dink_path = out_dir / "dink_events.jsonl"
+    wikisync_path = out_dir / "wikisync_snapshot.json"
+    observer_path = out_dir / "observer_trace.jsonl"
+
+    # 1. Validate Dink JSONL
+    dink_lines = [ln for ln in dink_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    dink_types: List[str] = []
+    for idx, ln in enumerate(dink_lines):
+        obj = json.loads(ln)
+        for req in ("type", "playerName", "extra", "received_at"):
+            if req not in obj:
+                errors.append(f"dink[{idx}] missing {req}")
+        if obj.get("type") not in DINK_EVENT_TYPES:
+            errors.append(f"dink[{idx}] invalid type {obj.get('type')!r}")
+        if not isinstance(obj.get("extra"), dict):
+            errors.append(f"dink[{idx}].extra must be dict")
+        dink_types.append(str(obj.get("type")))
+    if "KILL" not in dink_types or "LOOT" not in dink_types:
+        errors.append(f"dink_events missing KILL/LOOT events: saw {dink_types}")
+
+    # 2. Validate WikiSync JSON
+    ws_obj = json.loads(wikisync_path.read_text(encoding="utf-8"))
+    for req in ("username", "levels", "quests", "varbits", "varps", "timestamp"):
+        if req not in ws_obj:
+            errors.append(f"wikisync missing {req}")
+    if not isinstance(ws_obj.get("levels"), dict) or "Attack" not in ws_obj["levels"]:
+        errors.append("wikisync.levels missing Attack")
+    if not isinstance(ws_obj.get("varbits"), dict) or not isinstance(ws_obj.get("varps"), dict):
+        errors.append("wikisync varbits/varps must be dicts")
+
+    # 3. Validate observer_trace.jsonl + XP-before-hitsplat ordering
+    obs_lines = [ln for ln in observer_path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if len(obs_lines) != expected_ticks:
+        errors.append(f"observer_trace count {len(obs_lines)} != expected {expected_ticks}")
+
+    xp_ticks: List[Tuple[int, float, float]] = []
+    dmg_hitsplats: List[Tuple[int, int]] = []
+    for idx, ln in enumerate(obs_lines):
+        obj = json.loads(ln)
+        for req in ("schema_version", "tick", "sim_time_ms", "player", "npcs", "events"):
+            if req not in obj:
+                errors.append(f"observer[{idx}] missing {req}")
+        if obj.get("schema_version") != OBSERVER_SCHEMA_VERSION:
+            errors.append(f"observer[{idx}] wrong schema_version {obj.get('schema_version')!r}")
+        expected_tick = idx + 1
+        if obj.get("tick") != expected_tick:
+            errors.append(f"observer[{idx}] tick {obj.get('tick')} != {expected_tick}")
+        if obj.get("sim_time_ms") != expected_tick * FRS_TICK_MS:
+            errors.append(f"observer[{idx}] sim_time_ms {obj.get('sim_time_ms')} != {expected_tick * FRS_TICK_MS}")
+        for ev in obj.get("events", []):
+            if ev.get("type") == "XP_DROP":
+                xp_ticks.append((int(ev["tick"]), float(ev["xp_primary"]), float(ev["xp_hitpoints"])))
+            elif ev.get("type") == "HITSPLAT" and int(ev.get("value_a", 0)) > 0:
+                dmg_hitsplats.append((int(ev["tick"]), int(ev["value_a"])))
+
+    if not xp_ticks or not dmg_hitsplats:
+        errors.append(f"observer_trace expected XP drops and damage hitsplats (xp={len(xp_ticks)}, hs={len(dmg_hitsplats)})")
+    else:
+        matched_pairs = 0
+        for hs_tick, dmg in dmg_hitsplats:
+            prior = [x for x in xp_ticks if x[0] == hs_tick - 1]
+            if not prior:
+                errors.append(f"hitsplat at tick {hs_tick} (dmg={dmg}) lacked XP_DROP on tick {hs_tick - 1}")
+            else:
+                matched_pairs += 1
+                _, xp_p, xp_h = prior[0]
+                if abs(xp_p - 4.0 * dmg) > 0.05:
+                    errors.append(f"tick {hs_tick - 1}: combat xp {xp_p} != 4 * {dmg}")
+                if abs(xp_h - (4.0 * dmg) / 3.0) > 0.05:
+                    errors.append(f"tick {hs_tick - 1}: hp xp {xp_h} != 4/3 * {dmg}")
+
+    detail = {
+        "dink_events": len(dink_lines),
+        "dink_types": sorted(set(dink_types)),
+        "observer_ticks": len(obs_lines),
+        "xp_drops": len(xp_ticks),
+        "damage_hitsplats": len(dmg_hitsplats),
+        "wikisync_skills": len(ws_obj.get("levels", {})),
+    }
+    return len(errors) == 0, detail, errors
+
+
+# =============================================================================
+# Subcommand: bench
+# =============================================================================
+
+
+def _bench_c11(lib: ctypes.CDLL, ticks: int, agents: int, multi_ticks: int) -> Dict[str, Any]:
+    """Benchmark C11 frs_world_step_tick for 1-agent and N-agent worlds."""
+    # Single-agent benchmark
+    cfg1 = lib.frs_twin_config_default()
+    cfg1.seed = 1001
+    cfg1.map_width = 32
+    cfg1.map_height = 32
+    cfg1.max_agents = 4
+    cfg1.max_npcs = 8
+    w1 = lib.frs_world_create(ctypes.byref(cfg1))
+    if not w1:
+        raise RuntimeError("frs_world_create(1-agent) failed")
+    try:
+        ag = FrsAgentState()
+        ag.pos = FrsCoord(4, 4, 0)
+        ag.attack_lvl = 20
+        ag.strength_lvl = 20
+        ag.defence_lvl = 20
+        ag.hitpoints_lvl = 20
+        ag.weapon = FrsWeaponSpec(12, 12, 4, 1)
+        ag.running = 1
+        ag.target_npc_id = -1
+        aid = ctypes.c_uint32(0)
+        lib.frs_world_add_agent(w1, ctypes.byref(ag), ctypes.byref(aid))
+        npc_spec = FrsNpcSpec(2692, 1, 3, 1, -42, 4, 2)
+        nid = ctypes.c_uint32(0)
+        lib.frs_world_add_npc(w1, ctypes.byref(npc_spec), FrsCoord(5, 4, 0), 0, 0, 0, 0, 0, ctypes.byref(nid))
+        lib.frs_world_agent_attack_npc(w1, aid.value, nid.value)
+
+        t0 = time.perf_counter()
+        for _ in range(ticks):
+            lib.frs_world_step_tick(w1)
+        elapsed_single = max(time.perf_counter() - t0, 1e-9)
+    finally:
+        lib.frs_world_destroy(w1)
+
+    # Multi-agent benchmark (default 100 agents)
+    cfg_m = lib.frs_twin_config_default()
+    cfg_m.seed = 2002
+    cfg_m.map_width = 64
+    cfg_m.map_height = 64
+    cfg_m.max_agents = max(agents + 4, 128)
+    cfg_m.max_npcs = max(agents + 4, 128)
+    wm = lib.frs_world_create(ctypes.byref(cfg_m))
+    if not wm:
+        raise RuntimeError("frs_world_create(multi-agent) failed")
+    try:
+        npc_spec = FrsNpcSpec(2692, 1, 3, 1, -42, 4, 2)
+        for i in range(agents):
+            gx = 2 + (i % 20) * 3
+            gy = 2 + (i // 20) * 3
+            ag = FrsAgentState()
+            ag.pos = FrsCoord(gx, gy, 0)
+            ag.attack_lvl = 20
+            ag.strength_lvl = 20
+            ag.defence_lvl = 20
+            ag.hitpoints_lvl = 20
+            ag.weapon = FrsWeaponSpec(12, 12, 4, 1)
+            ag.running = 1
+            ag.target_npc_id = -1
+            aid = ctypes.c_uint32(0)
+            nid = ctypes.c_uint32(0)
+            lib.frs_world_add_agent(wm, ctypes.byref(ag), ctypes.byref(aid))
+            lib.frs_world_add_npc(wm, ctypes.byref(npc_spec), FrsCoord(gx + 1, gy, 0), 0, 0, 0, 0, 0, ctypes.byref(nid))
+            lib.frs_world_agent_attack_npc(wm, aid.value, nid.value)
+
+        t1 = time.perf_counter()
+        for _ in range(multi_ticks):
+            lib.frs_world_step_tick(wm)
+        elapsed_multi = max(time.perf_counter() - t1, 1e-9)
+    finally:
+        lib.frs_world_destroy(wm)
+
+    return {
+        "backend": "c11_ctypes",
+        "single_agent": {
+            "agents": 1,
+            "ticks": ticks,
+            "elapsed_ms": round(elapsed_single * 1000.0, 3),
+            "ticks_per_sec": round(ticks / elapsed_single, 1),
+            "realtime_speedup": round((ticks * 0.6) / elapsed_single, 1),
+        },
+        "multi_agent": {
+            "agents": agents,
+            "ticks": multi_ticks,
+            "elapsed_ms": round(elapsed_multi * 1000.0, 3),
+            "world_ticks_per_sec": round(multi_ticks / elapsed_multi, 1),
+            "agent_ticks_per_sec": round((multi_ticks * agents) / elapsed_multi, 1),
+            "realtime_speedup": round((multi_ticks * 0.6) / elapsed_multi, 1),
+        },
+    }
+
+
+def _bench_python_fallback(ticks: int, agents: int, multi_ticks: int) -> Dict[str, Any]:
+    """Pure-Python fallback benchmark exercising real sim.env via sim.benchmark."""
+    from sim.benchmark import run_benchmark
+
+    s_res = run_benchmark(1, ticks, seed=1001, use_c_kernel=False)
+    m_res = run_benchmark(agents, multi_ticks, seed=2002, use_c_kernel=False)
+
+    return {
+        "backend": "python_sim_fallback",
+        "single_agent": {
+            "agents": 1,
+            "ticks": ticks,
+            "elapsed_ms": round(float(s_res["elapsed_sec"]) * 1000.0, 3),
+            "ticks_per_sec": float(s_res["ticks_per_sec"]),
+            "realtime_speedup": float(s_res["realtime_speedup_x"]),
+        },
+        "multi_agent": {
+            "agents": agents,
+            "ticks": multi_ticks,
+            "elapsed_ms": round(float(m_res["elapsed_sec"]) * 1000.0, 3),
+            "world_ticks_per_sec": float(m_res["ticks_per_sec"]),
+            "agent_ticks_per_sec": float(m_res["agent_ticks_per_sec"]),
+            "realtime_speedup": float(m_res["realtime_speedup_x"]),
+        },
+    }
+
+
+def run_bench(lib: Optional[ctypes.CDLL], *, ticks: int, agents: int) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    multi_ticks = max(50, min(ticks, 200))
+    metrics = (
+        _bench_c11(lib, ticks, agents, multi_ticks)
+        if lib is not None
+        else _bench_python_fallback(ticks, agents, multi_ticks)
+    )
+    single_tps = metrics["single_agent"]["ticks_per_sec"]
+    multi_atps = metrics["multi_agent"]["agent_ticks_per_sec"]
+    passed = single_tps > 1000.0 and multi_atps > 1000.0
+    eval_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "domain": "bench",
+        "target": "c11-kernel" if lib is not None else "python-fallback",
+        "workload": f"tick-bench-1x{ticks}-{agents}x{multi_ticks}",
+        "mock_mode": True,
+        "pass": passed,
+        "reward": 1.0 if passed else -0.5,
+        "fault_reason": None if passed else "THROUGHPUT_BELOW_THRESHOLD",
+        "eval_ms": eval_ms,
+        "checks": {
+            "single_agent_gt_1000_tps": single_tps > 1000.0,
+            "multi_agent_gt_1000_agent_tps": multi_atps > 1000.0,
+            "c_shlib_active": lib is not None,
+        },
+        "metrics": metrics,
+    }
+
+
+# =============================================================================
+# Subcommand: self-test (All 7 Pillars)
+# =============================================================================
+
+
+def _pillar_1_abi(lib: Optional[ctypes.CDLL]) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    detail: Dict[str, Any] = {
+        "header_present": HEADER_PATH.is_file(),
+        "c11_bin_present": TEST_C11_BIN.is_file(),
+        "cxx17_bin_present": TEST_CXX17_BIN.is_file(),
+        "shlib_loaded": lib is not None,
+    }
+    errors: List[str] = []
+
+    if not HEADER_PATH.is_file():
+        errors.append("include/freerunescape.h missing")
+
+    if TEST_C11_BIN.is_file() and os.access(TEST_C11_BIN, os.X_OK):
+        p = subprocess.run([str(TEST_C11_BIN)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        detail["c11_abi_rc"] = p.returncode
+        if p.returncode != 0:
+            errors.append(f"test_c11_abi failed: {p.stderr.strip() or p.stdout.strip()}")
+    else:
+        errors.append("build/test_c11_abi not built (run `make build`)")
+
+    if TEST_CXX17_BIN.is_file() and os.access(TEST_CXX17_BIN, os.X_OK):
+        p = subprocess.run([str(TEST_CXX17_BIN)], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        detail["cxx17_abi_rc"] = p.returncode
+        if p.returncode != 0:
+            errors.append(f"test_cxx17_abi failed: {p.stderr.strip() or p.stdout.strip()}")
+    else:
+        errors.append("build/test_cxx17_abi not built (run `make build`)")
+
+    if lib is not None:
+        cfg = lib.frs_twin_config_default()
+        lim = lib.frs_cs2_vm_limits_default()
+        detail["mock_mode_default"] = int(cfg.mock_mode)
+        detail["tick_ms_default"] = int(cfg.tick_ms)
+        detail["cs2_limits"] = {
+            "stack": int(lim.int_stack_capacity),
+            "call_depth": int(lim.call_depth_max),
+            "array_cap": int(lim.array_length_cap),
+        }
+        if cfg.mock_mode != 1 or cfg.tick_ms != 600:
+            errors.append("frs_twin_config_default mismatch")
+        if lim.int_stack_capacity != 1000 or lim.call_depth_max != 50 or lim.array_length_cap != 5000:
+            errors.append("frs_cs2_vm_limits_default mismatch")
+        if lib.frs_lua_event_is_global_valid(-1) != 0 or lib.frs_lua_event_is_global_valid(0) != 1:
+            errors.append("frs_lua_event_is_global_valid mismatch")
+    else:
+        errors.append("build/libfreerunescape.frslib not loaded")
+
+    return {
+        "pass": len(errors) == 0,
+        "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+        "detail": detail,
+        "error": "; ".join(errors) if errors else None,
+    }
+
+
+def _pillar_2_collision(lib: Optional[ctypes.CDLL]) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    errors: List[str] = []
+    detail: Dict[str, Any] = {"backend": "c11_ctypes" if lib is not None else "python_sim_fallback"}
+
+    if lib is None:
+        try:
+            from sim.pathfinding import (
+                CollisionFlag,
+                TileMap,
+                has_line_of_sight,
+                has_line_of_walk,
+                osrs_bfs_path,
+            )
+
+            tmap = TileMap(16, 16)
+            # Player vs NPC WR_GRND (bit 21)
+            tmap.set_flags(5, 6, CollisionFlag.WR_GRND)
+            pl_wr = tmap.can_step_player(5, 5, 0, 1)
+            npc_wr = tmap.can_step_npc(5, 5, 0, 1)
+            if pl_wr or not npc_wr:
+                errors.append(f"WR_GRND asymmetry failed: player={pl_wr}, npc={npc_wr}")
+
+            # Bit 19 start vs intermediate LoS asymmetry + target inclusivity
+            tmap = TileMap(16, 16)
+            tmap.set_flags(2, 5, CollisionFlag.BLOCK_NPC_AND_PLAYERS)
+            los_start = has_line_of_sight(tmap, (2, 5), (6, 5), symmetric_mode=False)
+
+            tmap = TileMap(16, 16)
+            tmap.set_flags(4, 5, CollisionFlag.BLOCK_NPC_AND_PLAYERS)
+            los_mid = has_line_of_sight(tmap, (2, 5), (6, 5), symmetric_mode=False)
+
+            tmap = TileMap(16, 16)
+            tmap.set_solid_object(6, 5, blocks_projectile=True)
+            los_target = has_line_of_sight(tmap, (2, 5), (6, 5), symmetric_mode=False)
+            low_target = has_line_of_walk(tmap, (2, 5), (6, 5))
+
+            tmap = TileMap(16, 16)
+            low_open = has_line_of_walk(tmap, (2, 5), (6, 5))
+
+            if not los_start or los_mid or not los_target or low_target or not low_open:
+                errors.append(
+                    f"LoS/LoW mismatch: start={los_start} mid={los_mid} target={los_target} "
+                    f"low_target={low_target} low_open={low_open}"
+                )
+
+            # BFS around fence + diagonal no-corner-clip
+            for fy in (2, 3, 4):
+                tmap.add_edge_wall(4, fy, "E", blocks_projectile=True)
+            path = osrs_bfs_path(tmap, (3, 3), (6, 3))
+            if not path or len(path) <= 3 or path[-1] != (6, 3):
+                errors.append(f"BFS fence detour failed: path={path}")
+
+            detail.update(
+                {
+                    "wr_grnd_asymmetry": (not pl_wr and npc_wr),
+                    "los_bit19_asymmetry": (los_start and not los_mid),
+                    "los_target_inclusive": bool(los_target),
+                    "line_of_walk": (low_open and not low_target),
+                    "bfs_detour_steps": len(path) if path else 0,
+                }
+            )
+        except Exception as exc:
+            errors.append(f"sim.pathfinding fallback error: {exc}")
+
+        return {
+            "pass": len(errors) == 0,
+            "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+            "detail": detail,
+            "error": "; ".join(errors) if errors else None,
+        }
+
+    cmap = lib.frs_colmap_create(16, 16)
+    if not cmap:
+        return {
+            "pass": False,
+            "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+            "detail": detail,
+            "error": "frs_colmap_create returned NULL",
+        }
+    try:
+        # Player vs NPC WR_GRND (bit 21)
+        lib.frs_colmap_set(cmap, 5, 6, FRS_COL_WR_GRND)
+        pl_wr = lib.frs_colmap_can_step_player(cmap, 5, 5, 0, 1)
+        npc_wr = lib.frs_colmap_can_step_npc(cmap, 5, 5, 0, 1)
+        if pl_wr != 0 or npc_wr != 1:
+            errors.append(f"WR_GRND asymmetry failed: player={pl_wr}, npc={npc_wr}")
+        lib.frs_colmap_clear(cmap)
+
+        # Bit 19 start vs intermediate LoS asymmetry + target inclusivity
+        lib.frs_colmap_set(cmap, 2, 5, FRS_COL_BLOCK_NPC_AND_PLAYERS)
+        los_start = lib.frs_colmap_line_of_sight(cmap, 2, 5, 6, 5, 0)
+        lib.frs_colmap_clear(cmap)
+        lib.frs_colmap_set(cmap, 4, 5, FRS_COL_BLOCK_NPC_AND_PLAYERS)
+        los_mid = lib.frs_colmap_line_of_sight(cmap, 2, 5, 6, 5, 0)
+        lib.frs_colmap_clear(cmap)
+        lib.frs_colmap_set_solid_object(cmap, 6, 5, 1)
+        los_target = lib.frs_colmap_line_of_sight(cmap, 2, 5, 6, 5, 0)
+        low_target = lib.frs_colmap_line_of_walk(cmap, 2, 5, 6, 5)
+        lib.frs_colmap_clear(cmap)
+        low_open = lib.frs_colmap_line_of_walk(cmap, 2, 5, 6, 5)
+
+        if los_start != 1 or los_mid != 0 or los_target != 1 or low_target != 0 or low_open != 1:
+            errors.append(
+                f"LoS/LoW mismatch: start={los_start} mid={los_mid} target={los_target} "
+                f"low_target={low_target} low_open={low_open}"
+            )
+
+        # BFS around fence + diagonal no-corner-clip
+        for fy in (2, 3, 4):
+            lib.frs_colmap_add_cardinal_wall(cmap, 4, fy, b"E", 1)
+        xs = (ctypes.c_int32 * 64)()
+        ys = (ctypes.c_int32 * 64)()
+        steps = int(lib.frs_colmap_bfs_path(cmap, 3, 3, 6, 3, 0, 0, 256, xs, ys, 64))
+        if steps <= 3 or xs[steps - 1] != 6 or ys[steps - 1] != 3:
+            errors.append(f"BFS fence detour failed: steps={steps}")
+
+        detail.update(
+            {
+                "wr_grnd_asymmetry": (pl_wr == 0 and npc_wr == 1),
+                "los_bit19_asymmetry": (los_start == 1 and los_mid == 0),
+                "los_target_inclusive": (los_target == 1),
+                "line_of_walk": (low_open == 1 and low_target == 0),
+                "bfs_detour_steps": steps,
+            }
+        )
+    finally:
+        lib.frs_colmap_destroy(cmap)
+
+    return {
+        "pass": len(errors) == 0,
+        "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+        "detail": detail,
+        "error": "; ".join(errors) if errors else None,
+    }
+
+
+def _pillar_3_tick_combat_varstore(lib: Optional[ctypes.CDLL]) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    errors: List[str] = []
+    detail: Dict[str, Any] = {"backend": "c11_ctypes" if lib is not None else "python_sim_fallback"}
+
+    if lib is None:
+        try:
+            from sim.combat import CHICKEN_SPEC, CombatStyle, WeaponSpec
+            from sim.env import OSRSMultiAgentEnv
+            from sim.pathfinding import TileMap
+
+            # Pure-Python Varp/Varbit bit-slice check (bits [0..3] and [4..7] in varp 5)
+            varps: Dict[int, int] = {5: 0}
+            varbits_def = {10: (5, 0, 3), 11: (5, 4, 7)}
+
+            def set_vb(vbid: int, val: int) -> None:
+                vp, lsb, msb = varbits_def[vbid]
+                mask = (1 << (msb - lsb + 1)) - 1
+                varps[vp] = (varps[vp] & ~(mask << lsb)) | ((val & mask) << lsb)
+
+            def get_vb(vbid: int) -> int:
+                vp, lsb, msb = varbits_def[vbid]
+                mask = (1 << (msb - lsb + 1)) - 1
+                return (varps[vp] >> lsb) & mask
+
+            set_vb(10, 9)
+            set_vb(11, 6)
+            varstore_ok = (get_vb(10) == 9 and get_vb(11) == 6 and varps[5] == ((6 << 4) | 9))
+            if not varstore_ok:
+                errors.append(f"varstore fallback mismatch: varps[5]={varps[5]}")
+
+            # 600 ms tick combat + XP-before-hitsplat ordering via sim.env
+            tmap = TileMap(16, 16)
+            env = OSRSMultiAgentEnv(
+                tile_map=tmap,
+                agent_spawns={"agent_0": (5, 5)},
+                npc_spawns=[("chicken_0", CHICKEN_SPEC, (6, 5), None)],
+                seed=777,
+                enable_npc_wander=False,
+            )
+            ag = env.agents["agent_0"]
+            ag.attack_lvl = 40
+            ag.strength_lvl = 40
+            ag.defence_lvl = 20
+            ag.hitpoints_lvl = 30
+            ag.style = CombatStyle.ACCURATE
+            ag.weapon = WeaponSpec(
+                name="Test blade",
+                attack_bonus=25,
+                strength_bonus=25,
+                attack_speed_ticks=4,
+                hitsplat_delay_ticks=1,
+            )
+
+            xp_tick: Optional[int] = None
+            hs_tick: Optional[int] = None
+            for step in range(1, 30):
+                _, _, _, _, info = env.step({"agent_0": {"type": "attack", "npc_id": "chicken_0"}})
+                if info["sim_time_ms"] != step * 600:
+                    errors.append(f"tick {step} sim_time_ms={info['sim_time_ms']}")
+                    break
+                for ev in info["events"]:
+                    if ev.get("type") == "xp_drop" and xp_tick is None:
+                        xp_tick = int(ev["tick"])
+                    elif ev.get("type") == "hitsplat" and xp_tick is not None and hs_tick is None and int(ev.get("damage", 0)) > 0:
+                        hs_tick = int(ev["tick"])
+                if xp_tick is not None and hs_tick is not None:
+                    break
+
+            xp_before_hs = (xp_tick is not None and hs_tick is not None and hs_tick == xp_tick + 1)
+            if not xp_before_hs:
+                errors.append(f"XP-before-hitsplat failed: xp_tick={xp_tick}, hs_tick={hs_tick}")
+
+            detail.update(
+                {
+                    "tick_ms": 600,
+                    "xp_tick": xp_tick,
+                    "hitsplat_tick": hs_tick,
+                    "xp_before_hitsplat": xp_before_hs,
+                    "varstore_bit_slice_ok": varstore_ok,
+                }
+            )
+        except Exception as exc:
+            errors.append(f"sim.env fallback error: {exc}")
+
+        return {
+            "pass": len(errors) == 0,
+            "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+            "detail": detail,
+            "error": "; ".join(errors) if errors else None,
+        }
+
+    cfg = lib.frs_twin_config_default()
+    cfg.seed = 777
+    cfg.map_width = 16
+    cfg.map_height = 16
+    cfg.enable_npc_wander = 0
+    world = lib.frs_world_create(ctypes.byref(cfg))
+    if not world:
+        return {
+            "pass": False,
+            "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+            "detail": detail,
+            "error": "frs_world_create returned NULL",
+        }
+    try:
+        # Varstore bit-slice check
+        vs = lib.frs_world_varstore(world)
+        lib.frs_varstore_define_varbit(vs, 10, 5, 0, 3)
+        lib.frs_varstore_define_varbit(vs, 11, 5, 4, 7)
+        lib.frs_varstore_set_varbit(vs, 10, 9)
+        lib.frs_varstore_set_varbit(vs, 11, 6)
+        b10 = ctypes.c_uint32(0)
+        b11 = ctypes.c_uint32(0)
+        vp5 = ctypes.c_int32(0)
+        lib.frs_varstore_get_varbit(vs, 10, ctypes.byref(b10))
+        lib.frs_varstore_get_varbit(vs, 11, ctypes.byref(b11))
+        lib.frs_varstore_get_varp(vs, 5, ctypes.byref(vp5))
+        varstore_ok = (b10.value == 9 and b11.value == 6 and vp5.value == ((6 << 4) | 9))
+        if not varstore_ok:
+            errors.append(f"varstore mismatch: vb10={b10.value}, vb11={b11.value}, vp5={vp5.value}")
+
+        # 600 ms tick combat + XP-before-hitsplat ordering
+        ag = FrsAgentState()
+        ag.pos = FrsCoord(5, 5, 0)
+        ag.attack_lvl = 40
+        ag.strength_lvl = 40
+        ag.defence_lvl = 20
+        ag.hitpoints_lvl = 30
+        ag.weapon = FrsWeaponSpec(25, 25, 4, 1)
+        ag.target_npc_id = -1
+        aid = ctypes.c_uint32(0)
+        lib.frs_world_add_agent(world, ctypes.byref(ag), ctypes.byref(aid))
+
+        chicken = FrsNpcSpec(2692, 1, 3, 1, -42, 4, 2)
+        nid = ctypes.c_uint32(0)
+        lib.frs_world_add_npc(world, ctypes.byref(chicken), FrsCoord(6, 5, 0), 0, 0, 0, 0, 0, ctypes.byref(nid))
+        lib.frs_world_agent_attack_npc(world, aid.value, nid.value)
+
+        xp_tick: Optional[int] = None
+        hs_tick: Optional[int] = None
+        for step in range(1, 30):
+            lib.frs_world_step_tick(world)
+            st = FrsTickState()
+            lib.frs_world_get_tick_state(world, ctypes.byref(st))
+            if st.sim_time_ms != step * 600:
+                errors.append(f"tick {step} sim_time_ms={st.sim_time_ms}")
+                break
+            for ei in range(lib.frs_world_event_count(world)):
+                ev = FrsTickEvent()
+                lib.frs_world_get_event(world, ei, ctypes.byref(ev))
+                if ev.type == FRS_EVT_XP_DROP and xp_tick is None:
+                    xp_tick = int(ev.tick)
+                elif ev.type == FRS_EVT_HITSPLAT and xp_tick is not None and hs_tick is None and ev.value_a > 0:
+                    hs_tick = int(ev.tick)
+            if xp_tick is not None and hs_tick is not None:
+                break
+
+        xp_before_hs = (xp_tick is not None and hs_tick is not None and hs_tick == xp_tick + 1)
+        if not xp_before_hs:
+            errors.append(f"XP-before-hitsplat failed: xp_tick={xp_tick}, hs_tick={hs_tick}")
+
+        detail.update(
+            {
+                "tick_ms": 600,
+                "xp_tick": xp_tick,
+                "hitsplat_tick": hs_tick,
+                "xp_before_hitsplat": xp_before_hs,
+                "varstore_bit_slice_ok": varstore_ok,
+            }
+        )
+    finally:
+        lib.frs_world_destroy(world)
+
+    return {
+        "pass": len(errors) == 0,
+        "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+        "detail": detail,
+        "error": "; ".join(errors) if errors else None,
+    }
+
+
+def _pillar_4_ge_tax(lib: Optional[ctypes.CDLL]) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    vectors = (
+        (-10, 0),
+        (0, 0),
+        (49, 0),
+        (50, 1),
+        (99, 1),
+        (100, 2),
+        (1000, 20),
+        (250_000_000, 5_000_000),
+        (500_000_000, 5_000_000),
+    )
+    errors: List[str] = []
+    for price, expected in vectors:
+        py_val = py_ge_tax_gp(price)
+        if py_val != expected:
+            errors.append(f"py_ge_tax_gp({price})={py_val} != {expected}")
+        if lib is not None:
+            c_val = int(lib.frs_ge_tax_gp(price))
+            if c_val != expected:
+                errors.append(f"c frs_ge_tax_gp({price})={c_val} != {expected}")
+
+    return {
+        "pass": len(errors) == 0,
+        "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+        "detail": {"vectors_checked": len(vectors), "c_kernel_checked": lib is not None},
+        "error": "; ".join(errors) if errors else None,
+    }
+
+
+def _pillar_5_decoders() -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    try:
+        from decoders import run_decoders_self_test  # type: ignore
+
+        res = run_decoders_self_test()
+        passed = bool(isinstance(res, dict) and res.get("pass") is True)
+        return {
+            "pass": passed,
+            "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+            "detail": res if isinstance(res, dict) else {"raw": str(res)},
+            "error": None if passed else f"decoders self-test failed: {res}",
+        }
+    except Exception as exc:
+        return {
+            "pass": False,
+            "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+            "detail": {},
+            "error": f"decoders import/run error: {exc}",
+        }
+
+
+def _pillar_6_lua_sdk() -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    try:
+        from tools.osrs_lua_sdk import run_lua_sdk_self_test  # type: ignore
+
+        res = run_lua_sdk_self_test()
+        passed = bool(isinstance(res, dict) and res.get("pass") is True)
+        return {
+            "pass": passed,
+            "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+            "detail": res if isinstance(res, dict) else {"raw": str(res)},
+            "error": None if passed else f"lua sdk self-test failed: {res}",
+        }
+    except Exception as exc:
+        return {
+            "pass": False,
+            "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+            "detail": {},
+            "error": f"tools.osrs_lua_sdk import/run error: {exc}",
+        }
+
+
+def _pillar_7_trace_parity(lib: Optional[ctypes.CDLL]) -> Dict[str, Any]:
+    t0 = time.perf_counter()
+    try:
+        with tempfile.TemporaryDirectory(prefix="frs_selftest_trace_") as tmpdir:
+            out_dir = Path(tmpdir)
+            emit_res = run_emit_trace(lib, ticks=40, out_dir=out_dir, seed=42, player_name="SelfTestAgent")
+            ok, detail, errors = _validate_trace_dir(out_dir, expected_ticks=40)
+            detail["backend"] = emit_res["checks"]["backend"]
+            return {
+                "pass": ok,
+                "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+                "detail": detail,
+                "error": "; ".join(errors) if errors else None,
+            }
+    except Exception as exc:
+        return {
+            "pass": False,
+            "eval_ms": round((time.perf_counter() - t0) * 1000.0, 4),
+            "detail": {},
+            "error": f"trace emitter error: {exc}",
+        }
+
+
+def run_self_test(lib: Optional[ctypes.CDLL]) -> Dict[str, Any]:
+    """Execute all 7 clean-room pillars and return a REWARD-SCHEMA.json verdict."""
+    t0 = time.perf_counter()
+
+    schema_ok = False
+    if SCHEMA_PATH.is_file():
+        schema_doc = json.loads(SCHEMA_PATH.read_text(encoding="utf-8"))
+        schema_ok = schema_doc.get("properties", {}).get("schema_version", {}).get("const") == SCHEMA_VERSION
+
+    pillars = {
+        "1_c11_cxx17_abi": _pillar_1_abi(lib),
+        "2_collision_bfs_dda": _pillar_2_collision(lib),
+        "3_tick_combat_varstore": _pillar_3_tick_combat_varstore(lib),
+        "4_ge_tax": _pillar_4_ge_tax(lib),
+        "5_js5_cs2_decoders": _pillar_5_decoders(),
+        "6_lua_sdk_watchdog": _pillar_6_lua_sdk(),
+        "7_trace_emitter_parity": _pillar_7_trace_parity(lib),
+    }
+
+    passed_count = sum(1 for p in pillars.values() if p["pass"])
+    total_count = len(pillars)
+    all_pass = schema_ok and (passed_count == total_count)
+
+    diagnostics: List[Dict[str, Any]] = []
+    if not schema_ok:
+        diagnostics.append(
+            {
+                "code": "SCHEMA_MISMATCH",
+                "severity": "error",
+                "field": "REWARD-SCHEMA.json",
+                "message": "twin/REWARD-SCHEMA.json missing or schema_version mismatch",
+            }
+        )
+    for pname, pdata in pillars.items():
+        if not pdata["pass"]:
+            diagnostics.append(
+                {
+                    "code": "PILLAR_FAIL",
+                    "severity": "error",
+                    "field": pname,
+                    "message": str(pdata.get("error") or f"{pname} failed"),
+                }
+            )
+
+    fault_reason = None if all_pass else "; ".join(f"{d['field']}: {d['message']}" for d in diagnostics)
+    reward = 1.0 if all_pass else round(-1.0 + 0.8 * (passed_count / float(total_count)), 4)
+    eval_ms = round((time.perf_counter() - t0) * 1000.0, 4)
+
+    verdict: Dict[str, Any] = {
+        "schema_version": SCHEMA_VERSION,
+        "domain": "self-test",
+        "target": "c11-kernel" if lib is not None else "host-mock",
+        "workload": "7-pillar-clean-room-self-test",
+        "mock_mode": True,
+        "pass": all_pass,
+        "reward": reward,
+        "fault_reason": fault_reason,
+        "eval_ms": eval_ms,
+        "checks": {
+            "reward_schema_valid": schema_ok,
+            **{name: p["pass"] for name, p in pillars.items()},
+        },
+        "pillars": pillars,
+        "metrics": {
+            "pillars_passed": passed_count,
+            "pillars_total": total_count,
+            "c_shlib_active": lib is not None,
+        },
+        "diagnostics": diagnostics,
+    }
+    schema_errs = validate_verdict(verdict)
+    if schema_errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {schema_errs}"
+    return verdict
+
+
+# =============================================================================
+# Human Formatting & CLI Entrypoint
+# =============================================================================
+
+
+def _print_self_test_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict["metrics"]
+    print(
+        f"freerunescape-twin self-test: {status} "
+        f"({m['pillars_passed']}/{m['pillars_total']} pillars, "
+        f"reward={verdict['reward']}, eval_ms={verdict['eval_ms']})"
+    )
+    for name, p in verdict["pillars"].items():
+        tag = "PASS" if p["pass"] else "FAIL"
+        line = f"  [{tag}] {name} ({p['eval_ms']} ms)"
+        if p.get("error"):
+            line += f" -- {p['error']}"
+        print(line)
+
+
+def _print_hal_check_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    print(f"freerunescape-twin hal-check: {status} (eval_ms={verdict['eval_ms']})")
+    fn = verdict["checks"]["rt7_functor_0xc0"]
+    print(
+        f"  [{'PASS' if fn['pass'] else 'FAIL'}] frs_rt7_functor_t: "
+        f"{fn['size_bytes']} B (0x{fn['size_bytes']:02X}), align {fn['alignment']} B"
+    )
+    for name, u in verdict["checks"]["core_5_ubos"].items():
+        print(
+            f"  [{'PASS' if u['pass'] else 'FAIL'}] {name}: "
+            f"{u['size_bytes']} B, std140 align {u['std140_align']} B, FNV-1={u['fnv1_hash_hex']}"
+        )
+    sc = verdict["checks"]["spec_consistency"]
+    print(f"  [{'PASS' if sc['pass'] else 'FAIL'}] spec consistency: {sc}")
+
+
+def _print_bench_human(verdict: Dict[str, Any]) -> None:
+    m = verdict["metrics"]
+    s = m["single_agent"]
+    mu = m["multi_agent"]
+    print(f"freerunescape-twin bench ({m['backend']}): {'PASS' if verdict['pass'] else 'FAIL'}")
+    print(
+        f"  1-agent   ({s['ticks']} ticks): {s['ticks_per_sec']:,.1f} ticks/sec "
+        f"({s['realtime_speedup']:,.1f}x realtime, {s['elapsed_ms']} ms)"
+    )
+    print(
+        f"  {mu['agents']}-agent ({mu['ticks']} ticks): {mu['world_ticks_per_sec']:,.1f} world ticks/sec | "
+        f"{mu['agent_ticks_per_sec']:,.1f} agent-ticks/sec ({mu['elapsed_ms']} ms)"
+    )
+
+
+def _print_emit_trace_human(verdict: Dict[str, Any]) -> None:
+    m = verdict["metrics"]
+    print(
+        f"freerunescape-twin emit-trace ({verdict['checks']['backend']}): "
+        f"{m['ticks']} ticks (seed={m['seed']}) -> {m['out_dir']}"
+    )
+    print(f"  dink_events.jsonl     : {m['dink_event_count']} events")
+    print(f"  wikisync_snapshot.json: 1 snapshot")
+    print(f"  observer_trace.jsonl  : {m['observer_record_count']} ticks ({OBSERVER_SCHEMA_VERSION})")
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="freerunescape-twin",
+        description="Unified Clean-Room FreeRuneScape Digital Twin CLI (v0.1, offline mock_mode=1)",
+    )
+    sub = p.add_subparsers(dest="command", required=True)
+
+    p_st = sub.add_parser("self-test", help="Verify all 7 clean-room digital twin pillars")
+    p_st.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_b = sub.add_parser("bench", help="Benchmark single-agent and multi-agent 600 ms tick throughput")
+    p_b.add_argument("--ticks", type=int, default=2000, help="Single-agent tick count (default: 2000)")
+    p_b.add_argument("--agents", type=int, default=100, help="Multi-agent count (default: 100)")
+    p_b.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_et = sub.add_parser("emit-trace", help="Emit deterministic Dink, WikiSync, and observer traces")
+    p_et.add_argument("--ticks", type=int, default=40, help="Simulation tick count (default: 40)")
+    p_et.add_argument(
+        "--out-dir",
+        type=Path,
+        default=Path("/tmp/freerunescape-trace"),
+        help="Output directory (default: /tmp/freerunescape-trace)",
+    )
+    p_et.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_et.add_argument("--player", default="TwinAdventurer", help="Synthetic player name (pseudonymized)")
+    p_et.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_hc = sub.add_parser("hal-check", help="Validate 0xC0 render functor & 5 core std140 UBO layouts/hashes")
+    p_hc.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
+    p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
+
+    return p
+
+
+def main(argv: Optional[List[str]] = None) -> int:
+    parser = build_parser()
+    ns = parser.parse_args(argv)
+    lib = load_c_kernel()
+
+    if ns.command == "self-test":
+        verdict = run_self_test(lib)
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_self_test_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "bench":
+        verdict = run_bench(lib, ticks=max(1, ns.ticks), agents=max(1, ns.agents))
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_bench_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "emit-trace":
+        verdict = run_emit_trace(
+            lib,
+            ticks=max(1, ns.ticks),
+            out_dir=ns.out_dir,
+            seed=ns.seed,
+            player_name=ns.player,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_emit_trace_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "hal-check":
+        verdict = run_hal_check(lib)
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_hal_check_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "validate-verdict":
+        src = (sys.stdin.read() if ns.source == "-" else Path(ns.source).read_text(encoding="utf-8")).strip()
+        records: List[Any] = []
+        if src.startswith("["):
+            records = json.loads(src)
+        else:
+            try:
+                records = [json.loads(src)]
+            except json.JSONDecodeError:
+                records = [json.loads(ln) for ln in src.splitlines() if ln.strip()]
+        failures = []
+        for idx, rec in enumerate(records):
+            errs = validate_verdict(rec)
+            if errs:
+                failures.append({"index": idx, "errors": errs})
+        print(json.dumps({"valid": len(failures) == 0, "checked": len(records), "failures": failures}, indent=2))
+        return 0 if not failures else 1
+
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
