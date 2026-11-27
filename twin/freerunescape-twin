@@ -80,6 +80,7 @@ VALID_DOMAINS = {
     "replay-policy",
     "atlas",
     "movement-bench",
+    "max-cape-sim",
     "collision",
     "combat",
     "decoders",
@@ -2588,6 +2589,31 @@ def run_movement_bench(
     return verdict
 
 
+def run_max_cape_sim(
+    *,
+    db_path: Optional[Path] = None,
+    mock: bool = False,
+    runs: int = 200,
+    scenario: str = "all",
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Run Quest Cape & Max Cape (24 skills) Monte Carlo primitive Pareto simulator."""
+    from sim.max_cape_sim import run_max_cape_sim_verdict
+
+    verdict = run_max_cape_sim_verdict(
+        db_path=db_path,
+        mock=mock,
+        runs=max(1, int(runs)),
+        scenario=scenario,
+        seed=int(seed),
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
 # =============================================================================
 # Human Formatting & CLI Entrypoint
 # =============================================================================
@@ -2846,6 +2872,42 @@ def _print_movement_bench_human(verdict: Dict[str, Any]) -> None:
         print(f"  fault: {verdict['fault_reason']}")
 
 
+def _print_max_cape_sim_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict.get("metrics", {})
+    qc = m.get("quest_catalog", {})
+    print(
+        f"freerunescape-twin max-cape-sim ({m.get('mode', 'mock')}, "
+        f"quests={qc.get('total_quests', 0)}, qp={qc.get('total_quest_points', 0)}, "
+        f"runs={m.get('assumptions', {}).get('runs', 200)}): {status} "
+        f"(lvl99={m.get('level_99_xp', 0):,} XP, eval_ms={verdict['eval_ms']})"
+    )
+    c23 = m.get("scenarios_23_classic", {})
+    for sc_name, sc in m.get("scenarios", {}).items():
+        s23 = c23.get(sc_name, {})
+        print(
+            f"\n  [{sc_name}] 24-skill: {sc['total_actions_mean']:,.0f} actions, "
+            f"{sc['total_game_hours_mean']:,.1f}h (p95 {sc['total_game_hours_p95']:,.1f}h), "
+            f"LLM saved={sc['total_llm_hours_saved']:,.1f}h | "
+            f"23-classic: {s23.get('total_actions_mean', 0):,.0f} acts, "
+            f"{s23.get('total_game_hours_mean', 0):,.1f}h | "
+            f"Top-5={sc['pareto']['top_5_actions_pct']:.1f}%"
+        )
+        print(
+            f"  {'#':>2s} {'primitive':24s} {'status':9s} {'actions':>10s} {'act%':>6s} "
+            f"{'cum%':>6s} {'hours':>7s} {'hr%':>5s} {'LLM_h_saved':>11s}"
+        )
+        for r in sc["primitives_ranked"]:
+            print(
+                f"  {r['rank']:2d} {r['primitive']:24s} {r['osrs_terminal_status']:9s} "
+                f"{r['actions_mean']:10,.0f} {r['share_of_actions_pct']:5.1f}% "
+                f"{r['cumulative_actions_pct']:5.1f}% {r['game_hours_mean']:7.1f} "
+                f"{r['share_of_hours_pct']:4.1f}% {r['llm_hours_saved']:11,.1f}"
+            )
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="freerunescape-twin",
@@ -2992,6 +3054,22 @@ def build_parser() -> argparse.ArgumentParser:
     p_mb.add_argument("--out-profile", type=Path, default=None, help="Optional path to write lookahead_profile JSON")
     p_mb.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
     p_mb.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_mc = sub.add_parser(
+        "max-cape-sim",
+        help="Monte Carlo Quest Cape & Max Cape (24 skills) atomic primitive Pareto simulator",
+    )
+    p_mc.add_argument("--db", type=Path, default=None, help="Optional read-only OpenRS2 Atlas SQLite path")
+    p_mc.add_argument("--mock", action="store_true", help="Use built-in offline mock quest catalog (default when --db omitted)")
+    p_mc.add_argument("--runs", type=int, default=200, help="Monte Carlo runs per scenario (default: 200)")
+    p_mc.add_argument(
+        "--scenario",
+        choices=["all", "quest_cape_only", "max_cape_efficient", "max_cape_relaxed"],
+        default="all",
+        help="Scenario to simulate (default: all)",
+    )
+    p_mc.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_mc.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
@@ -3247,6 +3325,20 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(verdict, indent=2))
         else:
             _print_movement_bench_human(verdict)
+        return 0 if verdict["pass"] else 1
+
+    if ns.command == "max-cape-sim":
+        verdict = run_max_cape_sim(
+            db_path=ns.db,
+            mock=bool(ns.mock or ns.db is None),
+            runs=max(1, ns.runs),
+            scenario=ns.scenario,
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_max_cape_sim_human(verdict)
         return 0 if verdict["pass"] else 1
 
     if ns.command == "validate-verdict":

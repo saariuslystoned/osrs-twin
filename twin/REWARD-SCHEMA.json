@@ -38,6 +38,7 @@
         "replay-policy",
         "atlas",
         "movement-bench",
+        "max-cape-sim",
         "collision",
         "combat",
         "decoders",
