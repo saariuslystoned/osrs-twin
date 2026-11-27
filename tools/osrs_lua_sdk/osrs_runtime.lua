@@ -625,6 +625,7 @@ while true do
       elseif cmd == "eval" then
         local code = tostring(req.code or "")
         local name = tostring(req.plugin or "__repl__")
+        local ephemeral = (plugin_state[name] == nil)
         local timeout_ms = tonumber(req.timeout_ms) or WATCHDOG_DEFAULT_MS
         local env = build_plugin_env(name)
         -- Support both expression ("return ...") and statement chunks
@@ -633,22 +634,24 @@ while true do
           chunk, lerr = loadstring(code, "@repl")
         end
         if not chunk then
+          if ephemeral then unload_plugin(name) end
           send_msg({ kind = "reply", id = id, ok = false, error = tostring(lerr) })
         else
           setfenv(chunk, env)
           current_plugin_name = name
           local ok, res = run_with_watchdog(chunk, timeout_ms)
+          local rec_logs = ensure_plugin_record(name).logs
+          if ephemeral then unload_plugin(name) end
           if not ok then
             send_msg({ kind = "reply", id = id, ok = false, error = tostring(res) })
           else
-            local rec = ensure_plugin_record(name)
             send_msg({
               kind = "reply",
               id = id,
               ok = true,
               result = res,
               result_str = tostring(res),
-              logs = rec.logs,
+              logs = rec_logs,
             })
           end
         end

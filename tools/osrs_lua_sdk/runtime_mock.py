@@ -344,9 +344,10 @@ class PersistenceDBMock:
     VALID_SCOPES = frozenset({"account", "global"})
 
     def __init__(self) -> None:
+        self._lock = threading.RLock()
         self._conns: Dict[str, sqlite3.Connection] = {}
         for scope in self.VALID_SCOPES:
-            conn = sqlite3.connect(":memory:", isolation_level=None)
+            conn = sqlite3.connect(":memory:", isolation_level=None, check_same_thread=False)
             conn.execute(
                 """
                 CREATE TABLE IF NOT EXISTS PluginData (
@@ -372,11 +373,12 @@ class PersistenceDBMock:
         default: Optional[str] = None,
         scope: str = "account",
     ) -> Optional[str]:
-        row = self._conn(scope).execute(
-            "SELECT plugValue FROM PluginData WHERE pluginName = ? AND plugKey = ?",
-            (str(plugin_name), str(key)),
-        ).fetchone()
-        return str(row[0]) if row is not None else default
+        with self._lock:
+            row = self._conn(scope).execute(
+                "SELECT plugValue FROM PluginData WHERE pluginName = ? AND plugKey = ?",
+                (str(plugin_name), str(key)),
+            ).fetchone()
+            return str(row[0]) if row is not None else default
 
     def set(
         self,
@@ -386,15 +388,16 @@ class PersistenceDBMock:
         *,
         scope: str = "account",
     ) -> bool:
-        self._conn(scope).execute(
-            """
-            INSERT INTO PluginData (pluginName, plugKey, plugValue)
-            VALUES (?, ?, ?)
-            ON CONFLICT(pluginName, plugKey) DO UPDATE SET plugValue = excluded.plugValue
-            """,
-            (str(plugin_name), str(key), str(value)),
-        )
-        return True
+        with self._lock:
+            self._conn(scope).execute(
+                """
+                INSERT INTO PluginData (pluginName, plugKey, plugValue)
+                VALUES (?, ?, ?)
+                ON CONFLICT(pluginName, plugKey) DO UPDATE SET plugValue = excluded.plugValue
+                """,
+                (str(plugin_name), str(key), str(value)),
+            )
+            return True
 
     def delete(
         self,
@@ -403,11 +406,12 @@ class PersistenceDBMock:
         *,
         scope: str = "account",
     ) -> bool:
-        cur = self._conn(scope).execute(
-            "DELETE FROM PluginData WHERE pluginName = ? AND plugKey = ?",
-            (str(plugin_name), str(key)),
-        )
-        return cur.rowcount > 0
+        with self._lock:
+            cur = self._conn(scope).execute(
+                "DELETE FROM PluginData WHERE pluginName = ? AND plugKey = ?",
+                (str(plugin_name), str(key)),
+            )
+            return cur.rowcount > 0
 
     def keys(
         self,
@@ -416,44 +420,49 @@ class PersistenceDBMock:
         prefix: Optional[str] = None,
         scope: str = "account",
     ) -> List[str]:
-        if prefix:
-            rows = self._conn(scope).execute(
-                "SELECT plugKey FROM PluginData WHERE pluginName = ? AND plugKey LIKE ? ORDER BY plugKey ASC",
-                (str(plugin_name), f"{prefix}%"),
-            ).fetchall()
-        else:
-            rows = self._conn(scope).execute(
-                "SELECT plugKey FROM PluginData WHERE pluginName = ? ORDER BY plugKey ASC",
-                (str(plugin_name),),
-            ).fetchall()
-        return [str(r[0]) for r in rows]
+        with self._lock:
+            if prefix:
+                rows = self._conn(scope).execute(
+                    "SELECT plugKey FROM PluginData WHERE pluginName = ? AND plugKey LIKE ? ORDER BY plugKey ASC",
+                    (str(plugin_name), f"{prefix}%"),
+                ).fetchall()
+            else:
+                rows = self._conn(scope).execute(
+                    "SELECT plugKey FROM PluginData WHERE pluginName = ? ORDER BY plugKey ASC",
+                    (str(plugin_name),),
+                ).fetchall()
+            return [str(r[0]) for r in rows]
 
     def delete_plugin(self, plugin_name: str, *, scope: str = "account") -> int:
-        cur = self._conn(scope).execute(
-            "DELETE FROM PluginData WHERE pluginName = ?",
-            (str(plugin_name),),
-        )
-        return int(cur.rowcount)
+        with self._lock:
+            cur = self._conn(scope).execute(
+                "DELETE FROM PluginData WHERE pluginName = ?",
+                (str(plugin_name),),
+            )
+            return int(cur.rowcount)
 
     def wipe_all(self, *, scope: str = "account") -> int:
-        cur = self._conn(scope).execute("DELETE FROM PluginData")
-        return int(cur.rowcount)
+        with self._lock:
+            cur = self._conn(scope).execute("DELETE FROM PluginData")
+            return int(cur.rowcount)
 
     @contextlib.contextmanager
     def transaction(self, *, scope: str = "account") -> Iterator["PersistenceDBMock"]:
-        conn = self._conn(scope)
-        conn.execute("BEGIN")
-        try:
-            yield self
-        except Exception:
-            conn.execute("ROLLBACK")
-            raise
-        else:
-            conn.execute("COMMIT")
+        with self._lock:
+            conn = self._conn(scope)
+            conn.execute("BEGIN")
+            try:
+                yield self
+            except Exception:
+                conn.execute("ROLLBACK")
+                raise
+            else:
+                conn.execute("COMMIT")
 
     def close(self) -> None:
-        for conn in self._conns.values():
-            conn.close()
+        with self._lock:
+            for conn in self._conns.values():
+                conn.close()
 
 
 class LuaEventBusMock:

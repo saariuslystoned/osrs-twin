@@ -202,6 +202,12 @@ def make_atlas_handler(
                 if play_session is None:
                     self._send_json({"ok": False, "error": "play_session_inactive"}, status=HTTPStatus.BAD_REQUEST)
                     return
+                origin = self.headers.get("Origin")
+                if origin:
+                    op = urllib.parse.urlparse(origin)
+                    if op.hostname not in ("127.0.0.1", "localhost", "::1"):
+                        self._send_json({"ok": False, "error": "cross_origin_forbidden"}, status=HTTPStatus.FORBIDDEN)
+                        return
                 clen = int(self.headers.get("Content-Length", "0") or "0")
                 raw = self.rfile.read(min(clen, 65536)) if clen > 0 else b"{}"
                 body = json.loads(raw.decode("utf-8")) if raw else {}

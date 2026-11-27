@@ -8,6 +8,8 @@ reloads = reloads + 1
 osrs.Persistence.set("reload_count", tostring(reloads), "account")
 osrs.Utils.printf("XP & Session Tracker started (reload #%d)", reloads)
 
+local start_xp = nil
+
 osrs.Events.subscribe(function(ev)
   local st = osrs.World.getState()
   if not st or not st.player then return end
@@ -19,6 +21,9 @@ osrs.Events.subscribe(function(ev)
       total_xp = total_xp + (tonumber(v) or 0)
     end
   end
+  if start_xp == nil then
+    start_xp = total_xp
+  end
 
   local peak_xp = tonumber(osrs.Persistence.get("peak_xp", "0", "account")) or 0
   if total_xp > peak_xp then
@@ -29,8 +34,8 @@ osrs.Events.subscribe(function(ev)
   local kills = st.player.kills or 0
   local inv_count = st.player.inventory and #st.player.inventory or 0
   local sec = math.max(0.6, tick * 0.6)
-  local xp_hr = math.floor((total_xp - 1154) / sec * 3600)
-  if xp_hr < 0 then xp_hr = 0 end
+  local gained = math.max(0, total_xp - start_xp)
+  local xp_hr = math.floor(gained / sec * 3600)
 
   osrs.Overlay.setPanel("XP & Persistence (Lua 5.1)", {
     string.format("Tick: %d | Kills: %d | Inv: %d/28", tick, kills, inv_count),

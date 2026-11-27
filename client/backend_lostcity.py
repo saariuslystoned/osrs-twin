@@ -200,6 +200,8 @@ def _encode_rsa_block(plain: bytes, rsa_exp: Optional[int], rsa_mod: Optional[in
     if rsa_exp is None or rsa_mod is None:
         return bytes([len(plain)]) + plain
     m = int.from_bytes(plain, "big")
+    if m >= rsa_mod:
+        raise ValueError(f"RSA login payload ({len(plain)} B) exceeds modulus capacity ({(rsa_mod.bit_length() + 7) // 8} B)")
     c = pow(m, rsa_exp, rsa_mod)
     c_len = max(1, (c.bit_length() + 7) // 8)
     raw = c.to_bytes(c_len, "big")

@@ -12,6 +12,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -124,6 +125,21 @@ class TestV06ClientAndLua(unittest.TestCase):
                 with urllib.request.urlopen(req, timeout=3) as resp:
                     body = json.loads(resp.read().decode("utf-8"))
                     self.assertTrue(body["result"]["ok"])
+                    # Cross-thread persistence check: xp_loot_tracker must run with zero SQLite thread errors
+                    xp_plug = body["state"]["lua"]["plugins"].get("xp_loot_tracker")
+                    if xp_plug:
+                        self.assertFalse(xp_plug.get("errors"), xp_plug.get("errors"))
+
+                # Cross-origin CSRF guard on POST /api/play/cmd
+                bad_req = urllib.request.Request(
+                    f"http://127.0.0.1:{port}/api/play/cmd",
+                    data=json.dumps({"cmd": "tick 1"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "Origin": "https://evil.example"},
+                    method="POST",
+                )
+                with self.assertRaises(urllib.error.HTTPError) as ctx:
+                    urllib.request.urlopen(bad_req, timeout=3)
+                self.assertEqual(ctx.exception.code, 403)
             finally:
                 httpd.shutdown()
                 httpd.server_close()
@@ -180,10 +196,11 @@ class TestV06ClientAndLua(unittest.TestCase):
             ev2 = host.emit("ON_GAME_TICK", {"tick": 2})
             self.assertEqual(ev2["plugins"]["demo_hot"]["panels"]["Demo"], ["version=v2 prev=v1"])
 
-            # Sandbox isolation: os & io must be nil
+            # Sandbox isolation: os & io must be nil, and ephemeral eval must not pollute plugin registry
             sb = host.eval_code("type(os) .. ':' .. type(io)")
             self.assertTrue(sb["ok"])
             self.assertEqual(sb["result"], "nil:nil")
+            self.assertNotIn("__repl__", host.get_snapshot()["plugins"])
 
             # Real Lua 5.1 debug.sethook watchdog aborts infinite loop cleanly
             wd = host.eval_code("while true do end", timeout_ms=40)
