@@ -79,6 +79,7 @@ VALID_DOMAINS = {
     "train-rl",
     "replay-policy",
     "atlas",
+    "movement-bench",
     "collision",
     "combat",
     "decoders",
@@ -2560,6 +2561,33 @@ def run_replay_policy(
     return verdict
 
 
+def run_movement_bench(
+    *,
+    db_path: Optional[Path] = None,
+    mock: bool = False,
+    latency_ms: int = 400,
+    with_rl: bool = False,
+    out_profile: Optional[Path] = None,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Run offline continuous-movement lookahead sweep & optional RL tactical micro-benchmark."""
+    from sim.movement_bench import run_movement_bench_verdict
+
+    verdict = run_movement_bench_verdict(
+        db_path=db_path,
+        mock=mock,
+        latency_ms=int(latency_ms),
+        with_rl=bool(with_rl),
+        out_profile=out_profile,
+        seed=int(seed),
+    )
+    errs = validate_verdict(verdict)
+    if errs:
+        verdict["pass"] = False
+        verdict["fault_reason"] = f"SELF_SCHEMA_ERR: {errs}"
+    return verdict
+
+
 # =============================================================================
 # Human Formatting & CLI Entrypoint
 # =============================================================================
@@ -2762,6 +2790,62 @@ def _print_replay_policy_human(verdict: Dict[str, Any]) -> None:
         print(f"  fault: {verdict['fault_reason']}")
 
 
+def _print_movement_bench_human(verdict: Dict[str, Any]) -> None:
+    status = "PASS" if verdict["pass"] else "FAIL"
+    m = verdict.get("metrics", {})
+    prof = m.get("lookahead_profile", {})
+    rec = prof.get("recommended", {})
+    base = prof.get("baseline_stop_and_go", {})
+    print(
+        f"freerunescape-twin movement-bench ({m.get('mode', 'mock')}, "
+        f"lat={prof.get('default_latency_ms', 400)}ms): {status} "
+        f"(configs={m.get('sweep_configs_evaluated', 0)}, eval_ms={verdict['eval_ms']})"
+    )
+    print(
+        f"  stop-and-go (lead=0, {base.get('latency_ms', 4000)}ms) : "
+        f"moving_ratio={base.get('moving_ratio', 0.0):.4f}, "
+        f"stops>1s={base.get('stops_gt1s', 0)}, "
+        f"gap_p50={base.get('inter_hop_gap_p50_s', 0.0):.2f}s, "
+        f"gap_max={base.get('inter_hop_gap_max_s', 0.0):.2f}s, "
+        f"total={base.get('total_s', 0.0):.1f}s (opt {base.get('optimal_s', 0.0):.1f}s, "
+        f"eff={base.get('efficiency_pct', 0.0):.1f}%)"
+    )
+    print(
+        f"  lookahead   (run lead={prof.get('lead_tiles_run')}, walk lead={prof.get('lead_tiles_walk')}, "
+        f"hop={prof.get('hop_tiles')}) : "
+        f"moving_ratio={rec.get('moving_ratio_run', 0.0):.4f}, "
+        f"stops>1s={rec.get('stops_gt1s_run', 0)}, "
+        f"gap_p50={rec.get('inter_hop_gap_p50_s_run', 0.0):.2f}s, "
+        f"gap_max={rec.get('inter_hop_gap_max_s_run', 0.0):.2f}s, "
+        f"total={rec.get('total_s_run', 0.0):.1f}s (eff={rec.get('efficiency_pct_run', 0.0):.1f}%, "
+        f"{rec.get('speedup_vs_stop_and_go', 1.0):.2f}x faster)"
+    )
+    for lat_key, entry in sorted(prof.get("per_latency", {}).items(), key=lambda kv: int(kv[0])):
+        r = entry["run"]
+        w = entry["walk"]
+        print(
+            f"  lat={lat_key:>3s}ms : run(lead={r['lead_tiles']}, hop={r['hop_tiles']}, "
+            f"mr={r['moving_ratio']:.4f}, gap_max={r['inter_hop_gap_max_s']:.2f}s, eff={r['efficiency_pct']:.1f}%) | "
+            f"walk(lead={w['lead_tiles']}, hop={w['hop_tiles']}, mr={w['moving_ratio']:.4f}, eff={w['efficiency_pct']:.1f}%)"
+        )
+    rl = m.get("rl_micro_benchmark")
+    if isinstance(rl, dict):
+        if rl.get("available"):
+            print(
+                f"  rl-micro ({rl['backend']}/{rl['arch']}, e={rl['envs']}, u={rl['updates']}): "
+                f"{'PASS' if rl['pass'] else 'FAIL'} | "
+                f"reward={rl['trained_policy_reward']:.3f} vs random={rl['random_baseline_reward']:.3f} "
+                f"(delta={rl['reward_delta_vs_random']:+.3f}), "
+                f"infer={rl['inference_ms_mean']:.4f}ms mean / {rl['inference_ms_p95']:.4f}ms p95"
+            )
+        else:
+            print(f"  rl-micro      : UNAVAILABLE ({rl.get('error', 'unknown')})")
+    if m.get("out_profile_path"):
+        print(f"  out-profile   : {m['out_profile_path']}")
+    if verdict.get("fault_reason"):
+        print(f"  fault: {verdict['fault_reason']}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="freerunescape-twin",
@@ -2896,6 +2980,18 @@ def build_parser() -> argparse.ArgumentParser:
     p_at.add_argument("--max-regions", type=int, default=None, help="Optional cap on Archive 5 regions decoded")
     p_at.add_argument("--mock", action="store_true", help="Run deterministic offline mock Atlas build & verification")
     p_at.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
+
+    p_mb = sub.add_parser(
+        "movement-bench",
+        help="Offline 600ms-tick continuous-movement lookahead sweep & optional RL micro-benchmark",
+    )
+    p_mb.add_argument("--db", type=Path, default=None, help="Optional read-only OpenRS2 Atlas SQLite path")
+    p_mb.add_argument("--mock", action="store_true", help="Use built-in offline mock Atlas (default when --db omitted)")
+    p_mb.add_argument("--latency-ms", type=int, default=400, help="Target click/RPC latency in ms (default: 400)")
+    p_mb.add_argument("--with-rl", action="store_true", help="Also run deterministic OSRSVecEnv RL micro-policy benchmark")
+    p_mb.add_argument("--out-profile", type=Path, default=None, help="Optional path to write lookahead_profile JSON")
+    p_mb.add_argument("--seed", type=int, default=42, help="Deterministic PRNG seed (default: 42)")
+    p_mb.add_argument("--json", action="store_true", help="Emit REWARD-SCHEMA.json verdict JSON")
 
     p_vv = sub.add_parser("validate-verdict", help="Validate JSON/JSONL verdict(s) against REWARD-SCHEMA.json")
     p_vv.add_argument("source", help="Path to verdict JSON/JSONL file, or '-' for stdin")
@@ -3137,6 +3233,21 @@ def main(argv: Optional[List[str]] = None) -> int:
         finally:
             if tmp_dir_obj is not None:
                 tmp_dir_obj.cleanup()
+
+    if ns.command == "movement-bench":
+        verdict = run_movement_bench(
+            db_path=ns.db,
+            mock=bool(ns.mock or ns.db is None),
+            latency_ms=max(0, ns.latency_ms),
+            with_rl=bool(ns.with_rl),
+            out_profile=ns.out_profile,
+            seed=ns.seed,
+        )
+        if ns.json:
+            print(json.dumps(verdict, indent=2))
+        else:
+            _print_movement_bench_human(verdict)
+        return 0 if verdict["pass"] else 1
 
     if ns.command == "validate-verdict":
         src = (sys.stdin.read() if ns.source == "-" else Path(ns.source).read_text(encoding="utf-8")).strip()

@@ -37,6 +37,7 @@
         "train-rl",
         "replay-policy",
         "atlas",
+        "movement-bench",
         "collision",
         "combat",
         "decoders",
