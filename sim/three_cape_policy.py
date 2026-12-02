@@ -187,7 +187,7 @@ def build_policy() -> ThreeCapePolicy:
         },
         reflex_prompt_tokens=64,
         tau_readonly=0.975,
-        tau_ui=1.01,
+        tau_ui=0.965,
         tau_mutating=1.01,
         max_chain=5,
         organic_hours_per_day=18.0,
