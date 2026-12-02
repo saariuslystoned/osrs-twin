@@ -1,0 +1,6 @@
+{
+  "maxIterations": 100,
+  "compactEvery": 15,
+  "compactAtPercent": 70,
+  "checks_timeout_seconds": 120
+}
