@@ -193,7 +193,7 @@ def build_policy() -> ThreeCapePolicy:
         tau_readonly=0.95,
         tau_ui=0.965,
         tau_mutating=0.985,
-        max_chain=6,
+        max_chain=8,
         organic_hours_per_day=18.0,
         apm_jitter_pct=18.0,
     )
