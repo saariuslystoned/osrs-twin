@@ -18,11 +18,11 @@ def build_policy() -> ThreeCapePolicy:
     """Baseline Strategy C 3-Cape policy (anchored to current roadmap)."""
     steps = (
         # Phase 1: Early passive clocks + low-HP Wintertodt + Magic/Travel foundation
-        PlanStep("milestone", "early_skill_quests"),
         PlanStep("milestone", "farm_quests_34"),
         PlanStep("milestone", "fairy_rings"),
         PlanStep("train", "Firemaking", 50, "fm_campfire"),
-        PlanStep("train", "Firemaking", 85, "fm_wintertodt"),
+        PlanStep("train", "Firemaking", 99, "fm_wintertodt"),
+        PlanStep("milestone", "early_skill_quests"),
         PlanStep("milestone", "bone_voyage"),
         PlanStep("train", "Magic", 55, "magic_splash_alch"),
         PlanStep("train", "Agility", 40, "agil_rooftops"),
