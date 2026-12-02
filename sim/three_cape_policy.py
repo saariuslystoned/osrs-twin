@@ -121,9 +121,9 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "lumby_elite"),
 
         # Phase 5: Slayer 95/99 Cash & Combat Engine -> Elite Diaries -> Max Cape
-        PlanStep("train", "Slayer", 99, "slayer_efficient_barrage_cannon"),
         PlanStep("train", "Hunter", 80, "hunt_chins_herbi"),
         PlanStep("train", "Hunter", 95, "hunt_herbiboar"),
+        PlanStep("train", "Slayer", 99, "slayer_efficient_barrage_cannon"),
         PlanStep("train", "Construction", 84, "con_mythical_capes"),
         PlanStep("milestone", "own_poh_84"),
         PlanStep("train", "Magic", 96, "magic_barrage_mm2"),
