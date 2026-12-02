@@ -41,6 +41,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "family_crest"),
         PlanStep("train", "Thieving", 71, "thiev_knights"),
         PlanStep("train", "Thieving", 99, "thiev_plunder"),
+        PlanStep("train", "Defence", 75, "def_nmz_crabs"),
         PlanStep("milestone", "mm1"),
         PlanStep("milestone", "dt1"),
         PlanStep("train", "Crafting", 61, "craft_gems"),
@@ -60,7 +61,6 @@ def build_policy() -> ThreeCapePolicy:
         # Phase 3: Combat foundation -> Piety -> Fire Cape -> MM2 -> Rigour -> Pre-Slayer Chin Peak
         PlanStep("train", "Attack", 70, "melee_nmz_crabs"),
         PlanStep("train", "Strength", 70, "str_nmz_crabs"),
-        PlanStep("train", "Defence", 75, "def_nmz_crabs"),
         PlanStep("train", "Prayer", 70, "pray_gilded_altar"),
         PlanStep("milestone", "kings_ransom_piety"),
         PlanStep("train", "Ranged", 70, "rng_cannon_tasks"),
