@@ -185,7 +185,7 @@ def build_policy() -> ThreeCapePolicy:
             "ge_flip_batching": 12.5,
             "reflex_ui_promotion": 12.5,
         },
-        reflex_prompt_tokens=108,
+        reflex_prompt_tokens=64,
         tau_readonly=0.975,
         tau_ui=1.01,
         tau_mutating=1.01,
