@@ -41,7 +41,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "family_crest"),
         PlanStep("train", "Thieving", 71, "thiev_knights"),
         PlanStep("train", "Thieving", 99, "thiev_plunder"),
-        PlanStep("train", "Defence", 76, "def_nmz_crabs"),
+        PlanStep("train", "Defence", 77, "def_nmz_crabs"),
         PlanStep("train", "Magic", 60, "magic_splash_alch"),
         PlanStep("train", "Prayer", 99, "pray_ensouled_heads"),
         PlanStep("milestone", "mm1"),
@@ -122,7 +122,7 @@ def build_policy() -> ThreeCapePolicy:
         # Phase 5: Slayer 95/99 Cash & Combat Engine -> Elite Diaries -> Max Cape
         PlanStep("train", "Slayer", 99, "slayer_efficient_barrage_cannon"),
         PlanStep("train", "Hunter", 80, "hunt_chins_herbi"),
-        PlanStep("train", "Hunter", 92, "hunt_herbiboar"),
+        PlanStep("train", "Hunter", 94, "hunt_herbiboar"),
         PlanStep("train", "Construction", 84, "con_mythical_capes"),
         PlanStep("milestone", "own_poh_84"),
         PlanStep("train", "Magic", 96, "magic_barrage_mm2"),
