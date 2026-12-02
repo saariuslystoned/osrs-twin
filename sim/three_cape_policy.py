@@ -177,7 +177,7 @@ def build_policy() -> ThreeCapePolicy:
         enable_herb_runs=True,
         enable_birdhouses=True,
         enable_daily_staves=True,
-        flip_reserve_m=30.0,
+        flip_reserve_m=60.0,
         # Evenly spread baseline 100-pt automation budget across all 8 tracks (12.5 each)
         automation_budget={
             "banking_presets": 12.96,
