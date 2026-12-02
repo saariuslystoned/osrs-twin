@@ -165,7 +165,8 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Farming", 99, "farm_trees_burst"),
         PlanStep("train", "Thieving", 99, "thiev_plunder"),
         PlanStep("train", "Agility", 99, "agil_sepulchre"),
-        PlanStep("train", "Runecraft", 99, "rc_bloods"),
+        PlanStep("train", "Runecraft", 95, "rc_bloods"),
+        PlanStep("train", "Runecraft", 99, "rc_zmi"),
     )
 
     return ThreeCapePolicy(
