@@ -60,7 +60,7 @@ def build_policy() -> ThreeCapePolicy:
         # Phase 3: Combat foundation -> Piety -> Fire Cape -> MM2 -> Rigour -> Pre-Slayer Chin Peak
         PlanStep("train", "Attack", 70, "melee_nmz_crabs"),
         PlanStep("train", "Strength", 70, "str_nmz_crabs"),
-        PlanStep("train", "Defence", 70, "def_nmz_crabs"),
+        PlanStep("train", "Defence", 75, "def_nmz_crabs"),
         PlanStep("train", "Prayer", 70, "pray_gilded_altar"),
         PlanStep("milestone", "kings_ransom_piety"),
         PlanStep("train", "Ranged", 70, "rng_cannon_tasks"),
@@ -180,9 +180,9 @@ def build_policy() -> ThreeCapePolicy:
         # Evenly spread baseline 100-pt automation budget across all 8 tracks (12.5 each)
         automation_budget={
             "banking_presets": 12.5,
-            "poh_teleport_hub": 12.5,
+            "poh_teleport_hub": 10.0,
             "skilling_make_x": 12.5,
-            "world_object_gathering": 12.5,
+            "world_object_gathering": 15.0,
             "combat_slayer_guard": 12.5,
             "quest_dialogue_nav": 12.5,
             "ge_flip_batching": 0.0,
