@@ -83,6 +83,8 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "mm2"),
         PlanStep("train", "Prayer", 74, "pray_gilded_altar"),
         PlanStep("milestone", "rigour_unlock"),
+        PlanStep("train", "Hunter", 80, "hunt_chins_herbi"),
+        PlanStep("train", "Hunter", 95, "hunt_herbiboar"),
         PlanStep("train", "Ranged", 92, "rng_mm2_chin_longrange"),
 
         # Phase 4: Grandmaster Quests -> Quest Cape -> Hard Diaries -> Lumby Elite
@@ -115,8 +117,6 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "mory_frem_kourend_hard"),
         PlanStep("milestone", "western_hard_void"),
         PlanStep("train", "Runecraft", 76, "rc_gotr"),
-        PlanStep("train", "Hunter", 80, "hunt_chins_herbi"),
-        PlanStep("train", "Hunter", 95, "hunt_herbiboar"),
         PlanStep("train", "Smithing", 88, "smith_bf_gold"),
         PlanStep("train", "Thieving", 78, "thiev_plunder"),
         PlanStep("train", "Woodcutting", 75, "wc_sulliusceps"),
