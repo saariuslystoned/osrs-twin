@@ -180,13 +180,13 @@ def build_policy() -> ThreeCapePolicy:
         # Evenly spread baseline 100-pt automation budget across all 8 tracks (12.5 each)
         automation_budget={
             "banking_presets": 14.22,
-            "poh_teleport_hub": 3.9,
+            "poh_teleport_hub": 5.98,
             "skilling_make_x": 14.22,
             "world_object_gathering": 14.22,
             "combat_slayer_guard": 14.22,
             "quest_dialogue_nav": 14.22,
             "ge_flip_batching": 0.0,
-            "reflex_ui_promotion": 25.0,
+            "reflex_ui_promotion": 22.92,
         },
         reflex_prompt_tokens=64,
         tau_readonly=0.95,
