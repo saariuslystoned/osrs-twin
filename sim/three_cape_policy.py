@@ -41,7 +41,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "family_crest"),
         PlanStep("train", "Thieving", 71, "thiev_knights"),
         PlanStep("train", "Thieving", 99, "thiev_plunder"),
-        PlanStep("train", "Defence", 79, "def_nmz_crabs"),
+        PlanStep("train", "Defence", 82, "def_nmz_crabs"),
         PlanStep("train", "Magic", 60, "magic_splash_alch"),
         PlanStep("train", "Mining", 99, "mine_volcanic"),
         PlanStep("train", "Prayer", 99, "pray_ensouled_heads"),
@@ -198,6 +198,6 @@ def build_policy() -> ThreeCapePolicy:
         tau_ui=0.965,
         tau_mutating=0.985,
         max_chain=8,
-        organic_hours_per_day=12.0,
+        organic_hours_per_day=18.0,
         apm_jitter_pct=18.0,
     )

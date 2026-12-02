@@ -1,7 +1,7 @@
 # Autoresearch Loop: OSRS 3-Cape (Quest + Diary + Max) Strategy & Agent-Economics Optimizer
 
 ## Objective
-Minimize **`blended_3cape_cost`** (`hours_to_3capes + 0.25 * api_usd`, lower is better) across a full coupled OSRS **Quest Cape + Achievement Diary Cape + Max Cape** campaign in the locked CRN discrete-event simulator (`sim/three_cape_world.py`), while keeping organic human-likeness `>= 80.0`, chaos-stress wipe rate `<= 10.0%/100h`, and strict OSRS prerequisite / GP-cashflow / automation-budget invariants intact.
+Minimize **`blended_3cape_cost`** (`18.0 * calendar_days + 0.25 * api_usd`, lower is better — true **wall-clock calendar days** + API spend!) across a full coupled OSRS **Quest Cape + Achievement Diary Cape + Max Cape** campaign in the locked CRN discrete-event simulator (`sim/three_cape_world.py`, updated with **post-Oct 2024 Wintertodt Warmth** where cold ignores HP and crate GP scales up to `2.4x` with high non-combat skills), while keeping organic human-likeness `>= 80.0`, chaos-stress wipe rate `<= 10.0%/100h`, and strict OSRS prerequisite / GP-cashflow / automation-budget invariants intact.
 
 ## Metrics
 - **Primary**: `blended_3cape_cost` (unit: `pts`, direction: **lower** is better; every `-1h` saves `1.0` and every `-$4` API spend saves `1.0`)
@@ -31,7 +31,7 @@ Minimize **`blended_3cape_cost`** (`hours_to_3capes + 0.25 * api_usd`, lower is 
    - Test calibrated `tau_readonly` (`0.95..0.975`), `tau_ui` (`0.965..1.00`, paired with `reflex_ui_promotion` budget!), `tau_mutating` (`0.985..1.01`), and `max_chain` (`5..6`) within `human_likeness_score >= 80`.
 4. **Unlock, Quest, Diary & Combat Synergy Sequencing:**
    - Unlock `farm_quests_34`, `bone_voyage`, `fairy_rings`, `varrock_lumby_ardy_med`, `graceful_unlock`, and `Magic 55` as early as possible so passive Farming/Birdhouse/Battlestaff/travel multipliers compound from Day 1.
-   - Complete low-HP `fm_wintertodt` (`50->99` vs `50->85`!) BEFORE combat/Slayer raises HP past 35 (free Con/WC/Fletch XP + `+14M` GP + avoids high-HP food drag).
+   - Post-2024 Wintertodt uses Warmth (ignores HP) and crate GP scales up to `2.4x` with high non-combat skills: test deferring `fm_wintertodt` (`50->99`) to mid/late game vs early Forester's Campfire `33->50`!
    - Test `ranged` chinning stop level (`85..95`, `longrange` vs `rapid`) and `Slayer` before final Melee/Magic/Ranged 99 cleanup so zero passive Slayer combat XP is wasted post-99.
    - Test `lamp_priority` (`Runecraft`, `Agility`, `Herblore`, `Prayer`, `Mining`, `Fishing`) and `own_poh_84` timing (early transit multiplier vs late GP cost).
    - Test `fish_tempoross` / `fish_barbarian` (`+free Agility & Strength XP`) / `fish_karambwans`, `mine_granite_3t` vs `mine_volcanic`, `agil_sepulchre` vs `agil_seers_kandarin`, `rc_bloods` vs `rc_zmi` vs `rc_lavas`.

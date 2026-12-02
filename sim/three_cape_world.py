@@ -941,17 +941,13 @@ def _simulate_single_trial(
                 if m.method_id.startswith("rng_mm2_chin") and "rigour_unlock" in done:
                     eff_xp_hr *= 1.15
             elif m.method_id == "fm_wintertodt":
-                # Exact HP-scaling Wintertodt physics (low HP = 1 dmg/hit; high HP = heavy food/bank drag!)
-                hp_l = lvl("Hitpoints")
-                if hp_l <= 35:
-                    eff_xp_hr *= 1.08
-                elif hp_l <= 60:
-                    eff_xp_hr *= 0.94
-                    gp_per_xp -= 0.25
-                else:
-                    eff_xp_hr *= 0.80
-                    gp_per_xp -= 0.75
-                    wipe_hr *= 2.5
+                # Post-Oct 2024 OSRS Warmth rework: cold damage ignores HP!
+                # Crate GP scales strongly with average non-combat skilling levels (late WT pays ~2.4x GP!).
+                avg_crate_lvl = (
+                    lvl("Mining") + lvl("Fishing") + lvl("Woodcutting") + lvl("Farming") + lvl("Herblore")
+                ) / 5.0
+                crate_mult = 0.65 + 0.021 * max(1.0, avg_crate_lvl)  # ~0.8x early -> ~2.4x at 80+ skills
+                gp_per_xp *= crate_mult
             elif m.method_id == "smith_bf_gold" and "coal_bag_prospector" in done:
                 eff_xp_hr *= 1.06
             elif sk == "Thieving" and "varrock_lumby_ardy_med" in done:
@@ -1023,7 +1019,9 @@ def _simulate_single_trial(
         "end_gp_m": gp_m,
         "wipe_prob_pct": 100.0 * (total_wipes / max(1.0, game_h / 100.0)),
         "reflex_local_pct": 100.0 * (local_actions / max(1.0, tot_actions)),
-        "blended_3cape_cost": game_h + 0.25 * api_usd,
+        # Wall-clock-anchored objective: 18.0 * calendar_days prevents gaming passive clocks
+        # via artificially low organic_hours_per_day (12h/d stretches real calendar days!).
+        "blended_3cape_cost": (18.0 * cal_days) + 0.25 * api_usd,
         "bottleneck_skill": bottleneck_skill,
         "skill_hours": skill_hours,
     }

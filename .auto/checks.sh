@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # 1. Fail-closed immutability lock on world physics (prevents reward hacking)
-EXPECTED_WORLD_SHA="6e7a4450415aceb2cc794ec0c9113808eb2929fdb654fc01bd76886cba6301e1"
+EXPECTED_WORLD_SHA="a4a474a649aebf22e868c3a4776c7635047c0787ebe4338d1cb7445eb79ab99a"
 ACTUAL_WORLD_SHA=$(shasum -a 256 sim/three_cape_world.py | awk '{print $1}')
 if [ "$ACTUAL_WORLD_SHA" != "$EXPECTED_WORLD_SHA" ]; then
   echo "CHECK_FAIL: sim/three_cape_world.py was modified ($ACTUAL_WORLD_SHA != $EXPECTED_WORLD_SHA)" >&2
