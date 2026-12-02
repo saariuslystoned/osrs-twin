@@ -46,6 +46,8 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Crafting", 61, "craft_gems"),
         PlanStep("train", "Mining", 60, "mine_mlm"),
         PlanStep("train", "Woodcutting", 55, "wc_teaks"),
+        PlanStep("train", "Magic", 60, "magic_splash_alch"),
+        PlanStep("train", "Prayer", 99, "pray_ensouled_heads"),
         PlanStep("train", "Magic", 65, "magic_splash_alch"),
         PlanStep("milestone", "lunar_diplomacy"),
         PlanStep("train", "Cooking", 35, "cook_fish"),
