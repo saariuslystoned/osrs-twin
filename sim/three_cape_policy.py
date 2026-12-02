@@ -186,10 +186,10 @@ def build_policy() -> ThreeCapePolicy:
             "reflex_ui_promotion": 12.5,
         },
         reflex_prompt_tokens=64,
-        tau_readonly=0.975,
+        tau_readonly=0.95,
         tau_ui=0.965,
-        tau_mutating=1.01,
-        max_chain=5,
+        tau_mutating=0.985,
+        max_chain=6,
         organic_hours_per_day=18.0,
         apm_jitter_pct=18.0,
     )
