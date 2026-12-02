@@ -180,12 +180,12 @@ def build_policy() -> ThreeCapePolicy:
         flip_reserve_m=30.0,
         # Evenly spread baseline 100-pt automation budget across all 8 tracks (12.5 each)
         automation_budget={
-            "banking_presets": 14.22,
-            "poh_teleport_hub": 5.98,
-            "skilling_make_x": 14.22,
-            "world_object_gathering": 14.22,
-            "combat_slayer_guard": 14.22,
-            "quest_dialogue_nav": 14.22,
+            "banking_presets": 12.96,
+            "poh_teleport_hub": 12.28,
+            "skilling_make_x": 12.96,
+            "world_object_gathering": 12.96,
+            "combat_slayer_guard": 12.96,
+            "quest_dialogue_nav": 12.96,
             "ge_flip_batching": 0.0,
             "reflex_ui_promotion": 22.92,
         },
