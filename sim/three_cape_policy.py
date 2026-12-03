@@ -140,7 +140,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Herblore", 90, "herb_staminas"),
         PlanStep("train", "Mining", 85, "mine_volcanic"),
         PlanStep("train", "Runecraft", 77, "rc_gotr"),
-        PlanStep("train", "Runecraft", 91, "rc_zmi"),
+        PlanStep("train", "Runecraft", 91, "rc_lavas"),
         PlanStep("train", "Smithing", 91, "smith_bf_gold"),
         PlanStep("train", "Thieving", 91, "thiev_plunder"),
         PlanStep("train", "Woodcutting", 90, "wc_sulliusceps"),
@@ -171,8 +171,8 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Thieving", 99, "thiev_plunder"),
         PlanStep("train", "Agility", 97, "agil_sepulchre"),
         PlanStep("train", "Agility", 99, "agil_seers_kandarin"),
-        PlanStep("train", "Runecraft", 95, "rc_zmi"),
-        PlanStep("train", "Runecraft", 99, "rc_zmi"),
+        PlanStep("train", "Runecraft", 95, "rc_lavas"),
+        PlanStep("train", "Runecraft", 99, "rc_lavas"),
     )
 
     return ThreeCapePolicy(
