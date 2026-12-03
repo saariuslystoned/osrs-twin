@@ -77,7 +77,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Slayer", 69, "slayer_efficient_barrage_cannon"),
         PlanStep("milestone", "sins_of_the_father"),
         PlanStep("train", "Agility", 72, "agil_seers_kandarin"),
-        PlanStep("train", "Agility", 90, "agil_sepulchre"),
+        PlanStep("train", "Agility", 92, "agil_sepulchre"),
         PlanStep("train", "Crafting", 66, "craft_gems"),
         PlanStep("train", "Crafting", 70, "craft_battlestaves"),
         PlanStep("train", "Hunter", 60, "hunt_chins_herbi"),
