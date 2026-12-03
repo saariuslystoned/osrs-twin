@@ -40,7 +40,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "family_crest"),
         PlanStep("train", "Thieving", 71, "thiev_knights"),
         PlanStep("train", "Thieving", 99, "thiev_plunder"),
-        PlanStep("train", "Defence", 75, "def_nmz_crabs"),
+        PlanStep("train", "Defence", 73, "def_nmz_crabs"),
         PlanStep("train", "Magic", 60, "magic_splash_alch"),
         PlanStep("train", "Mining", 98, "mine_volcanic"),
         PlanStep("train", "Prayer", 99, "pray_ensouled_heads"),
