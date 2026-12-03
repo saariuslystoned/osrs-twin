@@ -32,8 +32,8 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "varrock_lumby_ardy_med"),
 
         # Phase 2: Mid-game quest engine (MM1, DT1, Lunars, Family Crest, RFD)
-        PlanStep("train", "Mining", 50, "mine_mlm"),
         PlanStep("milestone", "coal_bag_prospector"),
+        PlanStep("train", "Mining", 50, "mine_mlm"),
         PlanStep("train", "Smithing", 40, "smith_bf_steel"),
         PlanStep("train", "Crafting", 40, "craft_gems"),
         PlanStep("train", "Magic", 59, "magic_splash_alch"),
