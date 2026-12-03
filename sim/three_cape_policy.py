@@ -59,8 +59,8 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "rfd_barrows_gloves"),
 
         # Phase 3: Combat foundation -> Piety -> Fire Cape -> MM2 -> Rigour -> Pre-Slayer Chin Peak
-        PlanStep("train", "Attack", 70, "melee_nmz_crabs"),
-        PlanStep("train", "Strength", 70, "str_nmz_crabs"),
+        PlanStep("train", "Attack", 75, "melee_nmz_crabs"),
+        PlanStep("train", "Strength", 75, "str_nmz_crabs"),
         PlanStep("train", "Prayer", 70, "pray_gilded_altar"),
         PlanStep("milestone", "kings_ransom_piety"),
         PlanStep("train", "Ranged", 70, "rng_cannon_tasks"),
@@ -77,7 +77,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Slayer", 69, "slayer_efficient_barrage_cannon"),
         PlanStep("milestone", "sins_of_the_father"),
         PlanStep("train", "Agility", 72, "agil_seers_kandarin"),
-        PlanStep("train", "Agility", 92, "agil_sepulchre"),
+        PlanStep("train", "Agility", 94, "agil_sepulchre"),
         PlanStep("train", "Crafting", 66, "craft_gems"),
         PlanStep("train", "Crafting", 70, "craft_battlestaves"),
         PlanStep("train", "Hunter", 60, "hunt_chins_herbi"),
