@@ -76,6 +76,8 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Magic", 70, "magic_splash_alch"),
         PlanStep("train", "Slayer", 69, "slayer_efficient_barrage_cannon"),
         PlanStep("milestone", "sins_of_the_father"),
+        PlanStep("train", "Agility", 72, "agil_seers_kandarin"),
+        PlanStep("train", "Agility", 90, "agil_sepulchre"),
         PlanStep("train", "Crafting", 66, "craft_gems"),
         PlanStep("train", "Crafting", 70, "craft_battlestaves"),
         PlanStep("train", "Hunter", 60, "hunt_chins_herbi"),
@@ -142,8 +144,6 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Smithing", 91, "smith_bf_gold"),
         PlanStep("train", "Thieving", 91, "thiev_plunder"),
         PlanStep("train", "Woodcutting", 90, "wc_sulliusceps"),
-        PlanStep("train", "Agility", 72, "agil_seers_kandarin"),
-        PlanStep("train", "Agility", 90, "agil_sepulchre"),
         PlanStep("train", "Firemaking", 99, "fm_wintertodt"),
         PlanStep("milestone", "remaining_elite_diaries"),
 
