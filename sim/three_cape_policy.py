@@ -51,7 +51,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Woodcutting", 55, "wc_teaks"),
         PlanStep("train", "Magic", 65, "magic_splash_alch"),
         PlanStep("milestone", "lunar_diplomacy"),
-        PlanStep("train", "Cooking", 35, "cook_fish"),
+        PlanStep("train", "Cooking", 35, "cook_karambwans_1t"),
         PlanStep("train", "Cooking", 70, "cook_karambwans_1t"),
         PlanStep("train", "Fishing", 48, "fish_fly"),
         PlanStep("train", "Fishing", 53, "fish_barbarian"),
