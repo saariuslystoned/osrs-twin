@@ -87,7 +87,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "rigour_unlock"),
         PlanStep("train", "Hunter", 80, "hunt_chins_herbi"),
         PlanStep("train", "Hunter", 95, "hunt_herbiboar"),
-        PlanStep("train", "Ranged", 89, "rng_mm2_chin_longrange"),
+        PlanStep("train", "Ranged", 88, "rng_mm2_chin_longrange"),
 
         # Phase 4: Grandmaster Quests -> Quest Cape -> Hard Diaries -> Lumby Elite
         PlanStep("train", "Magic", 75, "magic_barrage_mm2"),
