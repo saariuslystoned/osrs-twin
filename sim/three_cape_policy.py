@@ -149,6 +149,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "remaining_elite_diaries"),
 
         # Phase 6: Final 99 Max Cape Cleanup
+        PlanStep("train", "Fishing", 99, "fish_barbarian"),
         PlanStep("train", "Attack", 99, "melee_nmz_crabs"),
         PlanStep("train", "Strength", 99, "str_nmz_crabs"),
         PlanStep("train", "Defence", 99, "def_nmz_crabs"),
@@ -164,7 +165,6 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Mining", 99, "mine_volcanic"),
         PlanStep("train", "Woodcutting", 99, "wc_redwoods"),
         PlanStep("train", "Smithing", 99, "smith_bf_gold"),
-        PlanStep("train", "Fishing", 99, "fish_tempoross"),
         PlanStep("train", "Hunter", 80, "hunt_chins_herbi"),
         PlanStep("train", "Hunter", 99, "hunt_herbiboar"),
         PlanStep("train", "Farming", 99, "farm_trees_burst"),
