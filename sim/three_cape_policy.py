@@ -87,7 +87,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "rigour_unlock"),
         PlanStep("train", "Hunter", 80, "hunt_chins_herbi"),
         PlanStep("train", "Hunter", 95, "hunt_herbiboar"),
-        PlanStep("train", "Ranged", 92, "rng_mm2_chin_longrange"),
+        PlanStep("train", "Ranged", 91, "rng_mm2_chin_longrange"),
 
         # Phase 4: Grandmaster Quests -> Quest Cape -> Hard Diaries -> Lumby Elite
         PlanStep("train", "Magic", 75, "magic_barrage_mm2"),
@@ -142,7 +142,8 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Runecraft", 91, "rc_lavas"),
         PlanStep("train", "Smithing", 91, "smith_bf_gold"),
         PlanStep("train", "Thieving", 91, "thiev_plunder"),
-        PlanStep("train", "Woodcutting", 90, "wc_sulliusceps"),
+        PlanStep("train", "Woodcutting", 89, "wc_sulliusceps"),
+        PlanStep("train", "Woodcutting", 90, "wc_teaks"),
         PlanStep("train", "Firemaking", 99, "fm_wintertodt"),
         PlanStep("milestone", "remaining_elite_diaries"),
 
