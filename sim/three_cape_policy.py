@@ -94,7 +94,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Mining", 68, "mine_mlm"),
         PlanStep("train", "Thieving", 60, "thiev_knights"),
         PlanStep("milestone", "ds2"),
-        PlanStep("train", "Construction", 84, "con_mythical_capes"),
+        PlanStep("train", "Construction", 84, "con_mahogany_tables"),
         PlanStep("milestone", "own_poh_84"),
         PlanStep("train", "Farming", 70, "farm_trees_burst"),
         PlanStep("train", "Herblore", 70, "herb_potions"),
