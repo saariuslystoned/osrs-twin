@@ -143,7 +143,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Runecraft", 91, "rc_lavas"),
         PlanStep("train", "Smithing", 91, "smith_bf_gold"),
         PlanStep("train", "Thieving", 91, "thiev_plunder"),
-        PlanStep("train", "Woodcutting", 75, "wc_sulliusceps"),
+        PlanStep("train", "Woodcutting", 78, "wc_sulliusceps"),
         PlanStep("train", "Woodcutting", 90, "wc_teaks"),
         PlanStep("train", "Firemaking", 99, "fm_wintertodt"),
         PlanStep("milestone", "remaining_elite_diaries"),
