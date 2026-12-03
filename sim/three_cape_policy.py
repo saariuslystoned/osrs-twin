@@ -22,7 +22,6 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("milestone", "fairy_rings"),
         PlanStep("milestone", "bone_voyage"),
         PlanStep("train", "Firemaking", 50, "fm_campfire"),
-        PlanStep("train", "Firemaking", 99, "fm_wintertodt"),
         PlanStep("milestone", "early_skill_quests"),
         PlanStep("train", "Magic", 55, "magic_splash_alch"),
         PlanStep("train", "Agility", 40, "agil_rooftops"),
@@ -72,6 +71,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Woodcutting", 62, "wc_teaks"),
         PlanStep("train", "Construction", 50, "con_mahogany_homes"),
         PlanStep("train", "Agility", 60, "agil_rooftops"),
+        PlanStep("train", "Firemaking", 65, "fm_wintertodt"),
         PlanStep("milestone", "kandarin_hard"),
         PlanStep("train", "Magic", 70, "magic_splash_alch"),
         PlanStep("train", "Slayer", 69, "slayer_efficient_barrage_cannon"),
@@ -107,6 +107,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Attack", 75, "melee_nmz_crabs"),
         PlanStep("train", "Strength", 75, "str_nmz_crabs"),
         PlanStep("train", "Defence", 75, "def_nmz_crabs"),
+        PlanStep("train", "Firemaking", 75, "fm_wintertodt"),
         PlanStep("milestone", "dt2"),
         PlanStep("train", "Mining", 72, "mine_volcanic"),
         PlanStep("train", "Woodcutting", 71, "wc_sulliusceps"),
@@ -143,6 +144,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Woodcutting", 90, "wc_sulliusceps"),
         PlanStep("train", "Agility", 72, "agil_seers_kandarin"),
         PlanStep("train", "Agility", 90, "agil_sepulchre"),
+        PlanStep("train", "Firemaking", 99, "fm_wintertodt"),
         PlanStep("milestone", "remaining_elite_diaries"),
 
         # Phase 6: Final 99 Max Cape Cleanup
