@@ -162,7 +162,7 @@ def build_policy() -> ThreeCapePolicy:
         PlanStep("train", "Crafting", 99, "craft_dhide"),
         PlanStep("train", "Fletching", 99, "fletch_zero_time_darts"),
         PlanStep("train", "Herblore", 99, "herb_super_combats"),
-        PlanStep("train", "Mining", 99, "mine_volcanic"),
+        PlanStep("train", "Mining", 99, "mine_granite_3t"),
         PlanStep("train", "Woodcutting", 99, "wc_redwoods"),
         PlanStep("train", "Smithing", 99, "smith_bf_gold"),
         PlanStep("train", "Hunter", 80, "hunt_chins_herbi"),
