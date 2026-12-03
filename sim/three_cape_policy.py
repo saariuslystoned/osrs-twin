@@ -178,7 +178,7 @@ def build_policy() -> ThreeCapePolicy:
     return ThreeCapePolicy(
         name="baseline_strategy_c",
         steps=steps,
-        lamp_priority=("Runecraft", "Agility", "Herblore", "Prayer"),
+        lamp_priority=("Agility", "Runecraft", "Herblore", "Prayer"),
         enable_tree_runs=True,
         enable_herb_runs=True,
         enable_birdhouses=True,
@@ -199,7 +199,7 @@ def build_policy() -> ThreeCapePolicy:
         tau_readonly=0.95,
         tau_ui=0.965,
         tau_mutating=0.985,
-        max_chain=6,
-        organic_hours_per_day=18.57,
+        max_chain=7,
+        organic_hours_per_day=18.342,
         apm_jitter_pct=18.0,
     )
