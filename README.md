@@ -86,6 +86,10 @@ cmake -S . -B build-cmake && cmake --build build-cmake && ctest --test-dir build
 | `tests/` | Strict C11 (`test_c11_abi.c`), C++17 (`test_cxx17_abi.cpp`), scale benchmark (`bench_scale.c`), vec-env (`test_vec_env.py`), v0.1 CLI (`test_twin_cli.py`), v0.2 (`test_v02_features.py`), v0.3 (`test_v03_features.py`), and v0.4 (`test_v04_features.py`) test suites |
 | `scripts/clean-room-audit.sh` | Fail-closed CI audit rejecting proprietary artifacts, host paths, private markers, and credentials |
 
+## Open Dataset & Zero-Risk Synthetic Contributions (`182,676` Turns)
+
+Use `osrs-twin` to generate **zero-account-risk synthetic trajectories** and contribute them via 1-command Hugging Face Community PR to **[`freesilicon/osrs-agent-corpus`](https://huggingface.co/datasets/freesilicon/osrs-agent-corpus)** (Apache-2.0, `v8` + `v7` splits, pairs with [`osrs-terminal`](https://github.com/saariuslystoned/osrs-terminal) and [`osrs-player`](https://github.com/saariuslystoned/osrs-player)).
+
 ## Clean-Room & Compliance Boundary (Apache-2.0)
 
 - **100% original clean-room source and behavioral specifications**, licensed under [Apache-2.0](LICENSE).
